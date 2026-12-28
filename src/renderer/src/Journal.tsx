@@ -3,7 +3,7 @@ import type { AccountInfo, Entry, Settings } from '../../shared/types'
 import { localToday } from '../../shared/dates'
 import { SettingsPanel } from './SettingsPanel'
 import { StatsPanel } from './StatsPanel'
-import { buildPdfHtml } from './pdfHtml'
+import { buildMarkdownExport, buildPdfHtml } from './pdfHtml'
 import { onThisDay } from './stats'
 import { Calendar } from './Calendar'
 import { CalKind } from './calendarMath'
@@ -186,7 +186,15 @@ export function Journal({ account, onLock, settings, onSettings }: JournalProps)
         )}
       </main>
       {panel === 'settings' && <SettingsPanel settings={settings} onChange={onSettings} onClose={() => setPanel(null)}
-        onPdf={() => void window.api.exportPdf(buildPdfHtml(shown, (d) => fmt(d, kind)))} />}
+        onPdf={async () => {
+          if (entries.length === 0) return { ok: true, value: false }
+          return window.api.exportPdf(buildPdfHtml(entries, (d) => fmt(d, kind)))
+        }}
+        onMarkdown={async () => {
+          if (entries.length === 0) return { ok: true, value: false }
+          return window.api.exportMarkdown(buildMarkdownExport(entries, (d) => fmt(d, kind)))
+        }}
+        entryCount={entries.length} />}
       {panel === 'stats' && <StatsPanel entries={entries} today={today()} onClose={() => setPanel(null)} />}
       {trashOpen &&<Trash onClose={() => { setTrashOpen(false); void reload() }} />}
     </div>

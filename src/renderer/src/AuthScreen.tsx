@@ -1,10 +1,24 @@
 import { useId, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ACCOUNT_COLORS, AccountInfo, AuthError, Status } from '../../shared/types'
+import { ACCOUNT_COLORS, AccountInfo, AuthError, BackupPreview, Status } from '../../shared/types'
 import logo from './assets/logo.png'
 import { IconChevron, IconEye, IconEyeOff, IconPlus, IconWarn } from './Icons'
 
 const fa = new Intl.NumberFormat('fa-IR')
+
+export function formatBackupSize(bytes: number): string {
+  if (bytes < 1024) return `${fa.format(bytes)} بایت`
+  if (bytes < 1024 * 1024) return `${fa.format(Math.round(bytes / 102.4) / 10)} کیلوبایت`
+  return `${fa.format(Math.round(bytes / (1024 * 102.4)) / 10)} مگابایت`
+}
+
+export function formatBackupDate(iso: string): string {
+  try {
+    return new Intl.DateTimeFormat('fa-IR-u-ca-persian', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso))
+  } catch {
+    return iso
+  }
+}
 
 export const MESSAGES: Record<AuthError, string> = {
   PASSWORD_TOO_SHORT: 'رمز باید حداقل ۸ کاراکتر باشد.',
@@ -18,10 +32,11 @@ export const MESSAGES: Record<AuthError, string> = {
   BAD_NAME: 'نام حساب خالی است، بیش از ۳۰ حرف است یا تکراری است.',
   NO_ACCOUNT: 'این حساب پیدا نشد.',
   FUTURE_DATE: 'برای روزهای آینده نمی‌شود خاطره ثبت کرد.',
+  IO_ERROR: 'خطا در خواندن یا نوشتن فایل. دسترسی یا فضای دیسک را بررسی کنید.',
   UNKNOWN: 'خطای ناشناخته.'
 }
 
-type Step = 'pick' | 'login' | 'new' | 'adopt'
+type Step = 'pick' | 'login' | 'new' | 'adopt' | 'restore'
 
 export function Avatar({ a, size = 44 }: { a: AccountInfo; size?: number }) {
   return (
@@ -94,7 +109,7 @@ function Phrase({ phrase, onDone }: { phrase: string; onDone: () => void }) {
 }
 
 function NewAccountForm(p: {
-  adopt: boolean; onCancel?: () => void; onCreated: (phrase: string | null) => void
+  adopt: boolean; onCancel?: () => void; onRestore?: () => void; onCreated: (phrase: string | null) => void
 }) {
   const [name, setName] = useState('')
   const [color, setColor] = useState(ACCOUNT_COLORS[0])
@@ -150,7 +165,74 @@ function NewAccountForm(p: {
           {busy ? 'کمی صبر کنید…' : p.adopt ? 'ادامه' : 'ساخت حساب'}
         </button>
       </form>
-      {p.onCancel && <div className="auth-links"><button className="link" onClick={p.onCancel}>بازگشت</button></div>}
+      {(p.onCancel || p.onRestore) && (
+        <div className="auth-links">
+          {p.onRestore && <button className="link" onClick={p.onRestore}>بازیابی از فایل پشتیبان</button>}
+          {p.onCancel && <button className="link" onClick={p.onCancel}>بازگشت</button>}
+        </div>
+      )}
+    </Frame>
+  )
+}
+
+function RestoreAccountForm(p: {
+  preview: BackupPreview
+  onCancel: () => void
+  onRestored: (a: AccountInfo) => void
+}) {
+  const [name, setName] = useState('')
+  const [color, setColor] = useState(ACCOUNT_COLORS[0])
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const nameId = useId()
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    const r = await window.api.confirmRestoreAsAccount(p.preview.token, name, color)
+    setBusy(false)
+    if (!r.ok) return setError(MESSAGES[r.error])
+    p.onRestored(r.value)
+  }
+
+  return (
+    <Frame>
+      <Avatar a={{ id: '', name: name.trim() || '؟', color }} size={72} />
+      <h1>بازیابی از پشتیبان</h1>
+      <p className="sub">این فایل به‌عنوان یک حساب جداگانه اضافه می‌شود و با رمز خود بکاپ باز خواهد شد.</p>
+      <div className="restore-preview" role="region" aria-label="مشخصات فایل پشتیبان">
+        <ul>
+          <li><span>نسخه فرمت</span><span>{p.preview.format === 2 ? 'جدید (با کنترل سلامت)' : 'قدیمی (نسخه ۱)'}</span></li>
+          {p.preview.createdAt && <li><span>تاریخ ساخت</span><span>{formatBackupDate(p.preview.createdAt)}</span></li>}
+          {p.preview.entryCount !== null && <li><span>تعداد خاطرات</span><span>{fa.format(p.preview.entryCount)}</span></li>}
+          <li><span>حجم فایل</span><span>{formatBackupSize(p.preview.byteLength)}</span></li>
+          <li><span>تنظیمات</span><span>{p.preview.hasSettings ? 'همراه بکاپ' : 'ندارد'}</span></li>
+        </ul>
+      </div>
+      <form className="auth-form" onSubmit={submit} style={{ marginTop: 14 }}>
+        <div className="af">
+          <label htmlFor={nameId}>نام حساب</label>
+          <input id={nameId} name="account-name" autoFocus autoComplete="off" maxLength={30} value={name}
+            onChange={(e) => setName(e.target.value)} />
+        </div>
+        <div className="af">
+          <span className="af-label" id="restore-color-label">رنگ حساب</span>
+          <div className="colors" role="radiogroup" aria-labelledby="restore-color-label">
+            {ACCOUNT_COLORS.map((c) => (
+              <button type="button" key={c} role="radio" aria-checked={color === c} aria-label={`رنگ ${c}`}
+                className={`swatch${color === c ? ' on' : ''}`} style={{ background: c }} onClick={() => setColor(c)} />
+            ))}
+          </div>
+        </div>
+        <ErrorBox text={error} />
+        <button className="primary" type="submit" disabled={busy || !name.trim()}>
+          {busy ? 'کمی صبر کنید…' : 'ایجاد حساب و بازیابی'}
+        </button>
+      </form>
+      <div className="auth-links">
+        <button className="link" onClick={p.onCancel}>انصراف</button>
+      </div>
     </Frame>
   )
 }
@@ -207,13 +289,47 @@ export function AuthScreen({ status, onDone }: { status: Status; onDone: () => v
     status.legacy ? 'adopt' : status.accounts.length === 0 ? 'new' : 'pick')
   const [account, setAccount] = useState<AccountInfo | null>(null)
   const [phrase, setPhrase] = useState<string | null>(null)
+  const [restorePreview, setRestorePreview] = useState<BackupPreview | null>(null)
+  const [pickError, setPickError] = useState('')
+  const [picking, setPicking] = useState(false)
+
+  async function startRestore() {
+    setPickError('')
+    setPicking(true)
+    const r = await window.api.pickRestore()
+    setPicking(false)
+    if (!r.ok) return setPickError(MESSAGES[r.error])
+    if (r.value) {
+      setRestorePreview(r.value)
+      setStep('restore')
+    }
+  }
 
   if (phrase) return <Phrase phrase={phrase} onDone={onDone} />
+
+  if (step === 'restore' && restorePreview) {
+    return (
+      <RestoreAccountForm
+        preview={restorePreview}
+        onCancel={() => {
+          setRestorePreview(null)
+          setStep(status.accounts.length > 0 ? 'pick' : 'new')
+        }}
+        onRestored={(a) => {
+          setRestorePreview(null)
+          setAccount(a)
+          setStep('login')
+          onDone()
+        }}
+      />
+    )
+  }
 
   if (step === 'adopt' || step === 'new') {
     return (
       <NewAccountForm adopt={step === 'adopt'}
         onCancel={status.accounts.length > 0 ? () => setStep('pick') : undefined}
+        onRestore={step === 'new' && status.accounts.length === 0 ? () => void startRestore() : undefined}
         onCreated={(ph) => { if (ph) setPhrase(ph); else { setStep('pick'); onDone() } }} />
     )
   }
@@ -246,6 +362,12 @@ export function AuthScreen({ status, onDone }: { status: Status; onDone: () => v
           </button>
         </li>
       </ul>
+      {pickError && <div style={{ marginTop: 12 }}><ErrorBox text={pickError} /></div>}
+      <div className="auth-links" style={{ justifyContent: 'center' }}>
+        <button className="link" disabled={picking} onClick={() => void startRestore()}>
+          {picking ? 'در حال بررسی…' : 'بازیابی از فایل پشتیبان'}
+        </button>
+      </div>
     </Frame>
   )
 }

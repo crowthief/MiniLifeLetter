@@ -1,10 +1,11 @@
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { packBackup, unpackBackup } from './backup'
 import { isFuture } from '../shared/dates'
 import { Accounts } from './accounts'
 import { dbKeyHex } from './crypto'
 import { JournalDb } from './db'
+import { loadSettings, sanitize } from './settings'
 import {
   MIN_PASSWORD_LENGTH, createVault, setPassword, unlockWithPassword, unlockWithRecovery
 } from './vault'
@@ -12,7 +13,8 @@ import type { AccountInfo, AuthError, EntryInput, Result, Status } from '../shar
 
 const KNOWN: AuthError[] = [
   'PASSWORD_TOO_SHORT', 'WRONG_PASSWORD', 'WRONG_RECOVERY_PHRASE', 'INVALID_RECOVERY_PHRASE',
-  'VAULT_EXISTS', 'BAD_BACKUP', 'BAD_IMAGE', 'BAD_NAME', 'NO_ACCOUNT', 'FUTURE_DATE', 'LOCKED'
+  'VAULT_EXISTS', 'BAD_BACKUP', 'BAD_IMAGE', 'BAD_NAME', 'NO_ACCOUNT', 'FUTURE_DATE', 'LOCKED',
+  'IO_ERROR'
 ]
 const OK = { ok: true, value: null } as const
 
@@ -181,25 +183,126 @@ export class Session {
   }
 
   backup(): Result<Buffer> {
-    const r = this.withDb((d) => d.checkpoint())
+    const r = this.withDb((d) => {
+      d.checkpoint()
+      return d.list().length
+    })
     if (!r.ok) return r
-    return { ok: true, value: packBackup(readFileSync(this.vaultPath), readFileSync(this.dbPath)) }
+    try {
+      const settingsPath = this.settingsPath
+      const settings = settingsPath && existsSync(settingsPath) ? loadSettings(settingsPath) : undefined
+      return {
+        ok: true,
+        value: packBackup(readFileSync(this.vaultPath), readFileSync(this.dbPath), {
+          entryCount: r.value,
+          settings
+        })
+      }
+    } catch {
+      return { ok: false, error: 'IO_ERROR' }
+    }
   }
 
-  /** Validates first, then moves the current files aside (never deletes them) and installs the backup. */
+  /**
+   * Validates first, stages temp files, moves current files aside (never deletes them),
+   * and installs the backup atomically with automatic rollback if any filesystem step fails.
+   */
   restoreBackup(file: Buffer): Result<null> {
+    let unpacked: ReturnType<typeof unpackBackup>
     try {
-      const { vault, db } = unpackBackup(file)
-      this.lock()
-      const stamp = `.before-restore-${Date.now()}`
-      for (const f of [this.vaultPath, this.dbPath, this.dbPath + '-wal', this.dbPath + '-shm']) {
-        if (existsSync(f)) renameSync(f, f + stamp)
-      }
-      writeFileSync(this.vaultPath, vault, { mode: 0o600 })
-      writeFileSync(this.dbPath, db)
-      return { ok: true, value: null }
+      unpacked = unpackBackup(file)
     } catch (e) {
       return fail(e)
+    }
+    let vaultPath: string
+    let dbPath: string
+    let settingsPath: string
+    try {
+      vaultPath = this.vaultPath
+      dbPath = this.dbPath
+      settingsPath = join(this.dir, 'settings.json')
+    } catch (e) {
+      return fail(e)
+    }
+
+    this.lock()
+    const stamp = `.before-restore-${Date.now()}`
+    const staged: Array<{ tmp: string; target: string }> = [
+      { tmp: `${vaultPath}.restore-tmp`, target: vaultPath },
+      { tmp: `${dbPath}.restore-tmp`, target: dbPath }
+    ]
+    const toBackup = [vaultPath, dbPath, dbPath + '-wal', dbPath + '-shm']
+    if (unpacked.settings) {
+      staged.push({ tmp: `${settingsPath}.restore-tmp`, target: settingsPath })
+      toBackup.push(settingsPath)
+    }
+
+    const moved: Array<{ orig: string; backup: string }> = []
+    const installed: string[] = []
+    try {
+      // Write new files to temp paths first so failures happen before touching live files.
+      writeFileSync(staged[0].tmp, unpacked.vault, { mode: 0o600 })
+      writeFileSync(staged[1].tmp, unpacked.db)
+      if (unpacked.settings) {
+        writeFileSync(staged[2].tmp, JSON.stringify(sanitize(unpacked.settings)))
+      }
+      for (const f of toBackup) {
+        if (existsSync(f)) {
+          const bkp = f + stamp
+          renameSync(f, bkp)
+          moved.push({ orig: f, backup: bkp })
+        }
+      }
+      for (const s of staged) {
+        renameSync(s.tmp, s.target)
+        installed.push(s.target)
+      }
+      return { ok: true, value: null }
+    } catch {
+      // Roll back staged/installed files and restore every moved original file.
+      for (const s of staged) {
+        if (existsSync(s.tmp)) try { unlinkSync(s.tmp) } catch { /* ignore */ }
+      }
+      for (const t of installed) {
+        if (existsSync(t)) try { unlinkSync(t) } catch { /* ignore */ }
+      }
+      for (const m of moved.reverse()) {
+        if (existsSync(m.backup)) try { renameSync(m.backup, m.orig) } catch { /* ignore */ }
+      }
+      return { ok: false, error: 'IO_ERROR' }
+    }
+  }
+
+  /**
+   * Validates the backup first, creates a separate new account folder, and installs
+   * vault/db/optional settings there without touching any existing account.
+   */
+  restoreAsNewAccount(name: string, color: string, file: Buffer): Result<AccountInfo> {
+    let unpacked: ReturnType<typeof unpackBackup>
+    try {
+      unpacked = unpackBackup(file)
+    } catch (e) {
+      return fail(e)
+    }
+    let info: AccountInfo | null = null
+    try {
+      this.close()
+      info = this.accounts.create(name, color)
+      const dir = this.accounts.dir(info.id)
+      writeFileSync(join(dir, 'vault.json'), unpacked.vault, { mode: 0o600 })
+      writeFileSync(join(dir, 'journal.db'), unpacked.db)
+      if (unpacked.settings) {
+        writeFileSync(join(dir, 'settings.json'), JSON.stringify(sanitize(unpacked.settings)))
+      }
+      this.activeId = info.id
+      return { ok: true, value: info }
+    } catch (e) {
+      if (info) {
+        try { this.accounts.remove(info.id) } catch { /* ignore */ }
+        this.activeId = null
+      }
+      const m = e instanceof Error ? e.message : ''
+      return m === 'BAD_NAME' ? fail(e) : { ok: false, error: 'IO_ERROR' }
     }
   }
 

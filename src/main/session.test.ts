@@ -27,6 +27,7 @@ describe('backup and restore', () => {
     const s1 = mk(a)
     await s1.create('acc', '#6b8f71', 'password-one')
     s1.save(entry)
+    writeFileSync(s1.settingsPath!, JSON.stringify({ theme: 'dark', font: 'sahel', fontSize: 20, idleMinutes: 10, reminder: '21:30' }))
     const bk = s1.backup()
     expect(bk.ok).toBe(true)
     s1.lock()
@@ -37,6 +38,8 @@ describe('backup and restore', () => {
     expect((await s2.unlock('password-one')).ok).toBe(true)
     const list = s2.list()
     expect(list.ok && list.value.map((e) => e.body)).toEqual(['راز'])
+    const restoredSettings = JSON.parse(readFileSync(s2.settingsPath!, 'utf8'))
+    expect(restoredSettings).toEqual({ theme: 'dark', font: 'sahel', fontSize: 20, idleMinutes: 10, reminder: '21:30' })
   })
 
   it('keeps existing files when restoring over an install', async () => {
@@ -65,6 +68,44 @@ describe('backup and restore', () => {
 
   it('refuses backup while locked', () => {
     expect(mk(a).backup()).toEqual({ ok: false, error: 'LOCKED' })
+  })
+
+  it('restores a backup as a separate new account without overwriting existing accounts', async () => {
+    const s1 = mk(a)
+    await s1.create('BackupOwner', '#6b8f71', 'backup-pass-1')
+    s1.save(entry)
+    writeFileSync(s1.settingsPath!, JSON.stringify({ theme: 'dark', font: 'vazirmatn', fontSize: 18, idleMinutes: 7, reminder: '' }))
+    const bk = s1.backup()
+    s1.lock()
+
+    const s2 = mk(b)
+    await s2.create('Existing', '#5f84a8', 'existing-pass-1')
+    s2.save({ ...entry, title: 'existing', body: 'موجود' })
+    s2.lock()
+
+    // Duplicate name rejected without touching existing accounts
+    expect(s2.restoreAsNewAccount('Existing', '#c0875a', (bk as { value: Buffer }).value)).toEqual({ ok: false, error: 'BAD_NAME' })
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
+
+    // Bad backup rejected without creating an account
+    expect(s2.restoreAsNewAccount('Restored', '#c0875a', Buffer.from('garbage garbage'))).toEqual({ ok: false, error: 'BAD_BACKUP' })
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
+
+    // Valid backup creates a brand-new account and keeps Existing intact
+    const r = s2.restoreAsNewAccount('Restored', '#c0875a', (bk as { value: Buffer }).value)
+    expect(r.ok).toBe(true)
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing', 'Restored'])
+    expect((await s2.unlock('backup-pass-1')).ok).toBe(true)
+    const restoredList = s2.list()
+    expect(restoredList.ok && restoredList.value.map((e) => e.body)).toEqual(['راز'])
+    expect(JSON.parse(readFileSync(s2.settingsPath!, 'utf8')).theme).toBe('dark')
+    s2.lock()
+
+    const existingId = s2.status().accounts[0].id
+    s2.select(existingId)
+    expect((await s2.unlock('existing-pass-1')).ok).toBe(true)
+    const existingList = s2.list()
+    expect(existingList.ok && existingList.value.map((e) => e.body)).toEqual(['موجود'])
   })
 })
 

@@ -17,6 +17,8 @@ files:
 extraResources:
   - from: build/icon.png
     to: icon.png
+  - from: src/renderer/src/fonts
+    to: fonts
 asarUnpack:
   - node_modules/better-sqlite3-multiple-ciphers/**
 win:

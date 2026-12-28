@@ -289,3 +289,11 @@ input, textarea { caret-color: var(--accent); }
   .day-view { animation: none; }
   .day-card { transition: none; }
 }
+
+/* ---- Backup restore preview card ---- */
+.restore-preview { display: flex; flex-direction: column; gap: 10px; padding: 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; font-size: .9rem; }
+.restore-preview ul { list-style: none; margin: 0; padding: 0; }
+.restore-preview li { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+.restore-preview li:last-child { border-bottom: 0; }
+.restore-preview li span:first-child { color: var(--muted); }
+.restore-preview .row { gap: 8px; }

@@ -33,9 +33,19 @@ export type AuthError =
   | 'BAD_NAME'
   | 'NO_ACCOUNT'
   | 'FUTURE_DATE'
+  | 'IO_ERROR'
   | 'UNKNOWN'
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: AuthError }
+
+export interface BackupPreview {
+  token: string
+  format: 1 | 2
+  createdAt: string | null
+  entryCount: number | null
+  hasSettings: boolean
+  byteLength: number
+}
 
 export const ACCOUNT_COLORS = ['#6b8f71', '#c0875a', '#5f84a8', '#a8678a', '#b5594f', '#8a7fb0']
 
@@ -70,8 +80,16 @@ export interface Api {
   backup(): Promise<Result<boolean>>
   /** Native open dialog. Replaces current data (old files are kept) and locks the app. */
   restore(): Promise<Result<boolean>>
+  /** Native open dialog + backup validation & metadata preview. `null` = user cancelled. */
+  pickRestore(): Promise<Result<BackupPreview | null>>
+  /** Applies the previously picked backup identified by token. */
+  confirmRestore(token: string): Promise<Result<boolean>>
+  /** Creates a brand-new account from the previously picked backup identified by token. */
+  confirmRestoreAsAccount(token: string, name: string, color: string): Promise<Result<AccountInfo>>
   /** Native save dialog + PDF of the given HTML. */
   exportPdf(html: string): Promise<Result<boolean>>
+  /** Native save dialog + plain Markdown export of all entries. */
+  exportMarkdown(content: string): Promise<Result<boolean>>
   getSettings(): Promise<Settings>
   setSettings(s: Settings): Promise<Settings>
   status(): Promise<Status>

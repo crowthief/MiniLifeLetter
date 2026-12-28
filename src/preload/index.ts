@@ -4,7 +4,11 @@ import type { Api } from '../shared/types'
 const api: Api = {
   backup: () => ipcRenderer.invoke('backup'),
   restore: () => ipcRenderer.invoke('restore'),
+  pickRestore: () => ipcRenderer.invoke('pickRestore'),
+  confirmRestore: (token) => ipcRenderer.invoke('confirmRestore', token),
+  confirmRestoreAsAccount: (token, name, color) => ipcRenderer.invoke('confirmRestoreAsAccount', token, name, color),
   exportPdf: (html) => ipcRenderer.invoke('exportPdf', html),
+  exportMarkdown: (content) => ipcRenderer.invoke('exportMarkdown', content),
   selectAccount: (id) => ipcRenderer.invoke('selectAccount', id),
   createAccount: (n, c, p) => ipcRenderer.invoke('createAccount', n, c, p),
   adoptLegacy: (n, c) => ipcRenderer.invoke('adoptLegacy', n, c),

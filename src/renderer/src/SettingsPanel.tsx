@@ -1,22 +1,95 @@
 import { useState } from 'react'
-import type { Settings } from '../../shared/types'
-import { MESSAGES } from './AuthScreen'
+import type { BackupPreview, Result, Settings } from '../../shared/types'
+import { MESSAGES, formatBackupDate, formatBackupSize } from './AuthScreen'
 import { TimePicker } from './TimePicker'
 
-type Props = { settings: Settings; onChange: (s: Settings) => void; onClose: () => void; onPdf: () => void }
+type Props = {
+  settings: Settings
+  onChange: (s: Settings) => void
+  onClose: () => void
+  onPdf: () => Promise<Result<boolean>>
+  onMarkdown: () => Promise<Result<boolean>>
+  entryCount: number
+}
 
-export function SettingsPanel({ settings: s, onChange, onClose, onPdf }: Props) {
+const fa = new Intl.NumberFormat('fa-IR')
+
+export function SettingsPanel({ settings: s, onChange, onClose, onPdf, onMarkdown, entryCount }: Props) {
   const [msg, setMsg] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [preview, setPreview] = useState<BackupPreview | null>(null)
+
   async function backup() {
-    const r = await window.api.backup()
-    setMsg(r.ok ? (r.value ? 'پشتیبان ذخیره شد.' : '') : 'پشتیبان‌گیری ناموفق بود.')
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await window.api.backup()
+      setMsg(r.ok ? (r.value ? 'پشتیبان ذخیره شد.' : '') : MESSAGES[r.error])
+    } finally {
+      setBusy(false)
+    }
   }
-  async function restore() {
-    if (!window.confirm('اطلاعات فعلی کنار گذاشته می‌شود (پاک نمی‌شود) و برنامه قفل می‌شود. ادامه می‌دهید؟')) return
-    const r = await window.api.restore()
-    if (!r.ok) setMsg('فایل پشتیبان معتبر نیست.')
-    else if (r.value) window.location.reload()
+
+  async function pickRestore() {
+    setBusy(true)
+    setMsg('')
+    setPreview(null)
+    try {
+      const r = await window.api.pickRestore()
+      if (!r.ok) setMsg(MESSAGES[r.error])
+      else if (r.value) setPreview(r.value)
+    } finally {
+      setBusy(false)
+    }
   }
+
+  async function confirmRestore() {
+    if (!preview) return
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await window.api.confirmRestore(preview.token)
+      setPreview(null)
+      if (!r.ok) setMsg(MESSAGES[r.error])
+      else if (r.value) {
+        setMsg('بازیابی انجام شد. در حال بازگشت به صفحه ورود…')
+        setTimeout(() => window.location.reload(), 600)
+      }
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function exportPdf() {
+    if (entryCount === 0) {
+      setMsg('خاطره‌ای برای خروجی PDF وجود ندارد.')
+      return
+    }
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await onPdf()
+      setMsg(r.ok ? (r.value ? 'فایل PDF ذخیره شد.' : '') : MESSAGES[r.error])
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function exportMarkdown() {
+    if (entryCount === 0) {
+      setMsg('خاطره‌ای برای خروجی Markdown وجود ندارد.')
+      return
+    }
+    setBusy(true)
+    setMsg('')
+    try {
+      const r = await onMarkdown()
+      setMsg(r.ok ? (r.value ? 'فایل Markdown ذخیره شد.' : '') : MESSAGES[r.error])
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const [pw, setPw] = useState({ old: '', next: '' })
   const [delPw, setDelPw] = useState('')
   const [armed, setArmed] = useState(false)
@@ -55,7 +128,29 @@ export function SettingsPanel({ settings: s, onChange, onClose, onPdf }: Props) 
         <div className="field">یادآور روزانه
           <TimePicker value={s.reminder} onChange={(v) => set('reminder', v)} />
         </div>
-        <div className="row"><button className="link" onClick={() => void backup()}>پشتیبان‌گیری</button><button className="link" onClick={() => void restore()}>بازیابی از پشتیبان</button><button className="link" onClick={onPdf}>خروجی PDF همه‌ی خاطرات</button></div>
+        <div className="row">
+          <button className="link" disabled={busy} onClick={() => void backup()}>پشتیبان‌گیری</button>
+          <button className="link" disabled={busy} onClick={() => void pickRestore()}>بازیابی از پشتیبان</button>
+          <button className="link" disabled={busy} onClick={() => void exportPdf()}>خروجی PDF همه‌ی خاطرات</button>
+          <button className="link" disabled={busy} onClick={() => void exportMarkdown()}>خروجی Markdown</button>
+        </div>
+        {preview && (
+          <div className="restore-preview" role="region" aria-label="پیش‌نمایش فایل پشتیبان">
+            <strong>مشخصات فایل پشتیبان</strong>
+            <ul>
+              <li><span>نسخه فرمت</span><span>{preview.format === 2 ? 'جدید (با کنترل سلامت)' : 'قدیمی (نسخه ۱)'}</span></li>
+              {preview.createdAt && <li><span>تاریخ ساخت</span><span>{formatBackupDate(preview.createdAt)}</span></li>}
+              {preview.entryCount !== null && <li><span>تعداد خاطرات</span><span>{fa.format(preview.entryCount)}</span></li>}
+              <li><span>حجم فایل</span><span>{formatBackupSize(preview.byteLength)}</span></li>
+              <li><span>تنظیمات</span><span>{preview.hasSettings ? 'همراه بکاپ' : 'ندارد'}</span></li>
+            </ul>
+            <small className="sub">اطلاعات فعلی این حساب کنار گذاشته می‌شود (پاک نمی‌شود) و برنامه برای ورود با رمز بکاپ قفل خواهد شد.</small>
+            <div className="row">
+              <button disabled={busy} onClick={() => void confirmRestore()}>تأیید و بازیابی</button>
+              <button className="link" disabled={busy} onClick={() => setPreview(null)}>انصراف</button>
+            </div>
+          </div>
+        )}
         <details className="acct">
           <summary>حساب</summary>
           <input type="password" placeholder="رمز فعلی" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
