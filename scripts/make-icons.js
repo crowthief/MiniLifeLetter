@@ -1,10 +1,10 @@
-// Builds build/icon.png (512) and build/icon.ico from build/icon-source.png, with rounded corners.
+// Builds assets/icon.png (512) and assets/icon.ico from assets/icon-source.png, with rounded corners.
 // Run: npm run icons   (uses Electron's canvas, so no extra dependency)
 const { app, BrowserWindow } = require('electron')
 const fs = require('fs')
 const path = require('path')
 
-const dir = path.join(__dirname, '..', 'build')
+const dir = path.join(__dirname, '..', 'assets')
 const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256]
 const RADIUS = 0.22 // fraction of the side
 

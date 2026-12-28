@@ -16,8 +16,8 @@ const loadActive = (): void => {
   const p = sess.settingsPath
   settings = p ? loadSettings(p) : DEFAULT_SETTINGS
 }
-// Packaged: copied to resources/ by electron-builder. Dev: read from build/ and src/renderer/src/fonts/.
-const iconPath = app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'build/icon.png')
+// Packaged: copied to resources/ by electron-builder. Dev: read from assets/ and src/renderer/src/fonts/.
+const iconPath = app.isPackaged ? join(process.resourcesPath, 'icon.png') : join(app.getAppPath(), 'assets/icon.png')
 const fontsDir = app.isPackaged ? join(process.resourcesPath, 'fonts') : join(app.getAppPath(), 'src/renderer/src/fonts')
 let win: BrowserWindow | null = null
 let idleTimer: NodeJS.Timeout | null = null
