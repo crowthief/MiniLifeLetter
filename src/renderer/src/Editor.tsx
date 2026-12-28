@@ -6,6 +6,7 @@ import { Markdown } from '@tiptap/markdown'
 import type { Entry, EntryFormat } from '../../shared/types'
 import { FormatBar } from './FormatBar'
 import { FreshText } from './freshText'
+import { IconBtn, IconTrash } from './Icons'
 import { SlashMenu } from './SlashMenu'
 import { attachSmoothCaret } from './smoothCaret'
 import { dayLabel, readingMinutes, wordsOf } from './writing'
@@ -118,7 +119,13 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
 
   return (
     <section className={`editor paper${typewriter ? ' typewriter' : ''}`}>
-      <p className="day-label">{label}</p>
+      <header className="editor-head">
+        <p className="day-label">{label}</p>
+        <div className="editor-actions">
+          <span className="status" role="status">{status === 'saving' ? 'در حال ذخیره…' : 'ذخیره شد'}</span>
+          <IconBtn icon={<IconTrash />} label="حذف" onClick={() => onTrash(entry.id)} />
+        </div>
+      </header>
       <input className="title" placeholder="عنوان (اختیاری)" value={title}
         onChange={(e) => { setTitle(e.target.value); schedule() }} />
       <div className="meta">
@@ -131,8 +138,6 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
         <button className="link" onClick={() => fileRef.current?.click()}>افزودن تصویر</button>
         <input ref={fileRef} type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden
           onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void addImage(f) }} />
-        <span className="status" role="status">{status === 'saving' ? 'در حال ذخیره…' : 'ذخیره شد'}</span>
-        <button className="danger" onClick={() => onTrash(entry.id)}>حذف</button>
       </div>
       {error && <div className="error" role="alert">{error}</div>}
       <div className="tags">

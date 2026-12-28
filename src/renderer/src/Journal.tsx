@@ -20,8 +20,11 @@ const fmt = (iso: string, kind: CalKind): string =>
   new Intl.DateTimeFormat(`fa-IR-u-ca-${kind === 'jalali' ? 'persian' : 'gregory'}`, { dateStyle: 'full' })
     .format(new Date(iso + 'T12:00:00'))
 
+const plainText = (e: Entry): string =>
+  (e.format === 'rich' ? e.body.replace(/<[^>]*>/g, ' ') : e.body).replace(/\s+/g, ' ').trim()
+
 const plain = (e: Entry): string =>
-  `${e.title} ${e.format === 'rich' ? e.body.replace(/<[^>]*>/g, ' ') : e.body} ${e.tags.join(' ')}`.toLowerCase()
+  `${e.title} ${plainText(e)} ${e.tags.join(' ')}`.toLowerCase()
 
 type JournalProps = {
   account: AccountInfo | null
@@ -56,9 +59,19 @@ export function Journal({ account, onLock, settings, onSettings }: JournalProps)
       (!q || haystack.get(e.id)!.includes(q)) && (!tag || e.tags.includes(tag)) && (!day || e.entryDate === day))
   }, [entries, haystack, deferredQuery, tag, day])
 
-  async function create() {
+  const dayEntries = useMemo(
+    () => (day ? entries.filter((e) => e.entryDate === day) : []),
+    [entries, day]
+  )
+
+  function selectDay(iso: string | null) {
+    setDay(iso)
+    setActiveId(null)
+  }
+
+  async function create(date?: string) {
     const r = await window.api.saveEntry({
-      title: '', body: '', format: 'rich', entryDate: day ?? today(), tags: []
+      title: '', body: '', format: 'rich', entryDate: date ?? day ?? today(), tags: []
     })
     if (!r.ok) return
     setEntries((es) => [r.value, ...es])
@@ -101,7 +114,7 @@ export function Journal({ account, onLock, settings, onSettings }: JournalProps)
             ))}
           </div>
         )}
-        <Calendar kind={kind} onKind={setKind} marked={marked} selected={day} onSelect={setDay} />
+        <Calendar kind={kind} onKind={setKind} marked={marked} selected={day} onSelect={selectDay} />
         <input className="search" placeholder="جستجو…" value={query} onChange={(e) => setQuery(e.target.value)} />
         {allTags.length > 0 && (
           <div className="tag-filter">
@@ -126,8 +139,51 @@ export function Journal({ account, onLock, settings, onSettings }: JournalProps)
             <IconExitFocus />
           </button>
         )}
-        {active ? <Suspense fallback={<p className="empty">…</p>}><Editor key={active.id} entry={active} kind={kind} onSaved={onSaved} onTrash={(id) => void trash(id)} /></Suspense>
-          : <p className="empty">یک خاطره انتخاب کنید یا خاطره‌ی جدید بسازید.</p>}
+        {active ? (
+          <Suspense fallback={<p className="empty">…</p>}>
+            <Editor key={active.id} entry={active} kind={kind} onSaved={onSaved} onTrash={(id) => void trash(id)} />
+          </Suspense>
+        ) : day ? (
+          <section className="day-view">
+            <header className="day-view-head">
+              <h2>{fmt(day, kind)}</h2>
+              {dayEntries.length > 0 && (
+                <button className="day-new-btn" onClick={() => void create(day)}>
+                  <IconPlus /> ثبت خاطره برای این روز
+                </button>
+              )}
+            </header>
+            {dayEntries.length > 0 ? (
+              <ul className="day-list">
+                {dayEntries.map((e) => {
+                  const preview = plainText(e)
+                  return (
+                    <li key={e.id}>
+                      <button className="day-card" onClick={() => setActiveId(e.id)}>
+                        <strong>{e.title || 'بدون عنوان'}</strong>
+                        {preview && <p>{preview.length > 160 ? `${preview.slice(0, 160)}…` : preview}</p>}
+                        {e.tags.length > 0 && (
+                          <span className="day-card-tags">
+                            {e.tags.map((t) => <span key={t} className="chip">#{t}</span>)}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  )
+                })}
+              </ul>
+            ) : (
+              <div className="day-empty">
+                <p>خاطره‌ای برای این روز ثبت نشده است.</p>
+                <button onClick={() => void create(day)}>
+                  <IconPlus /> ثبت خاطره برای این روز
+                </button>
+              </div>
+            )}
+          </section>
+        ) : (
+          <p className="empty">یک خاطره انتخاب کنید یا خاطره‌ی جدید بسازید.</p>
+        )}
       </main>
       {panel === 'settings' && <SettingsPanel settings={settings} onChange={onSettings} onClose={() => setPanel(null)}
         onPdf={() => void window.api.exportPdf(buildPdfHtml(shown, (d) => fmt(d, kind)))} />}
