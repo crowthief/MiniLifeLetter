@@ -189,4 +189,14 @@ describe('accounts', () => {
     expect(isFuture('2026-05-01', '2026-05-01')).toBe(false)
     expect(isFuture('2025-12-31', '2026-01-01')).toBe(false)
   })
+
+  it('validates monthly and yearly period entries in Session.save', async () => {
+    const s = mk(a)
+    await s.create('Ali', C, 'password-one')
+    expect(s.save({ ...entry, scope: 'month', periodKey: 'jalali:1405-10' }).ok).toBe(true)
+    expect(s.save({ ...entry, scope: 'year', periodKey: 'jalali:1405' }).ok).toBe(true)
+    expect(s.save({ ...entry, scope: 'month', periodKey: 'jalali:1499-01' })).toEqual({ ok: false, error: 'FUTURE_DATE' })
+    expect(s.save({ ...entry, scope: 'year', periodKey: 'gregorian:2999' })).toEqual({ ok: false, error: 'FUTURE_DATE' })
+    expect(s.save({ ...entry, scope: 'month', periodKey: 'invalid' })).toEqual({ ok: false, error: 'FUTURE_DATE' })
+  })
 })

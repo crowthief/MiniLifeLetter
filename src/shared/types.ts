@@ -1,11 +1,15 @@
 export type EntryFormat = 'rich' | 'markdown'
+export type EntryScope = 'day' | 'month' | 'year'
+export type CalKind = 'jalali' | 'gregorian'
 
 export interface Entry {
   id: string
   title: string
   body: string
   format: EntryFormat
-  entryDate: string // YYYY-MM-DD (Gregorian)
+  entryDate: string // YYYY-MM-DD (Gregorian; for month/year entries, first day of that period)
+  scope: EntryScope
+  periodKey: string | null // e.g. 'jalali:1405-10' | 'gregorian:2026-12' | 'jalali:1405' | null for day
   createdAt: number
   updatedAt: number
   deletedAt: number | null
@@ -18,6 +22,8 @@ export interface EntryInput {
   body: string
   format: EntryFormat
   entryDate: string
+  scope?: EntryScope
+  periodKey?: string | null
   tags: string[]
 }
 
@@ -34,6 +40,7 @@ export type AuthError =
   | 'BAD_NAME'
   | 'NO_ACCOUNT'
   | 'FUTURE_DATE'
+  | 'PERIOD_EXISTS'
   | 'IO_ERROR'
   | 'UNKNOWN'
 

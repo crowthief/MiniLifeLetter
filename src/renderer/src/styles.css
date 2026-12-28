@@ -408,3 +408,85 @@ input, textarea { caret-color: var(--accent); }
   .modal-dialog, .day-view { animation: none; }
   .day-card, .switch, .switch i, .settings-tab, .segmented button { transition: none; }
 }
+
+/* ---- Monthly & yearly reflections ---- */
+.cal-title-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: transparent; color: var(--text); font-weight: 700;
+  padding: 4px 10px; border-radius: 7px;
+  transition: background-color .14s, color .14s;
+}
+.cal-title-btn:not(:disabled):hover { background: var(--bg); color: var(--accent); }
+.cal-title-btn.on { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.cal-title-btn:disabled { opacity: .6; cursor: default; }
+
+.cal-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 2px; }
+.cal-foot .link { font-size: .82rem; padding: 4px 6px; }
+.cal-year-btn { display: inline-flex; align-items: center; gap: 5px; }
+.cal-year-btn:not(:disabled):hover { color: var(--text); }
+.cal-year-btn.on { color: var(--accent); font-weight: 600; }
+.cal-year-btn.has { color: var(--text); font-weight: 500; }
+.period-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); flex: none; }
+
+.scope-tabs {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px;
+  margin: 10px 12px 2px; padding: 3px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 9px;
+}
+.scope-tabs button {
+  padding: 5px 6px; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: .83rem; font-weight: 500;
+  transition: background-color .14s, color .14s, box-shadow .14s;
+}
+.scope-tabs button:hover { color: var(--text); }
+.scope-tabs button.on { background: var(--paper); color: var(--text); font-weight: 600; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+
+.side-period-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.side-cal-badge { font-size: .74rem; color: var(--muted); opacity: .85; flex: none; }
+
+.period-head-label { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.period-badge {
+  font-size: .76rem; font-weight: 600; color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
+  padding: 2px 8px; border-radius: 6px;
+}
+.period-cal-note { font-size: .78rem; color: var(--muted); opacity: .85; }
+
+.period-context {
+  margin: 4px 0 16px; background: var(--panel); border: 1px solid var(--border);
+  border-radius: 10px; overflow: hidden;
+}
+.period-context summary {
+  cursor: pointer; padding: 9px 14px; font-size: .88rem; font-weight: 500;
+  color: var(--text); list-style: none; display: flex; align-items: center; justify-content: space-between;
+}
+.period-context summary::-webkit-details-marker { display: none; }
+.period-context summary::after { content: '▾'; font-size: .8rem; color: var(--muted); transition: transform .15s; }
+.period-context[open] summary::after { transform: rotate(180deg); }
+.period-context[open] summary { border-bottom: 1px solid var(--border); }
+.period-context-body { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 12px; max-height: 240px; overflow-y: auto; }
+.period-context-group { display: flex; flex-direction: column; gap: 6px; }
+.period-context-group > strong { font-size: .8rem; color: var(--muted); font-weight: 600; }
+.period-context-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.context-item {
+  width: 100%; display: flex; align-items: baseline; gap: 10px;
+  padding: 6px 8px; text-align: start; border-radius: 7px;
+  background: transparent; color: var(--text);
+  transition: background-color .12s;
+}
+.context-item:hover { background: var(--paper); }
+.context-meta { font-size: .8rem; color: var(--accent); font-weight: 600; flex: none; white-space: nowrap; }
+.context-content { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.context-title { font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.context-content small { font-size: .8rem; color: var(--muted); line-height: 1.5; }
+.context-empty { margin: 2px 0; font-size: .84rem; color: var(--muted); }
+
+.stats-extra {
+  margin: 0; padding: 10px 22px 16px; text-align: center;
+  border-top: 1px solid var(--border); font-size: .84rem; color: var(--muted);
+}
+.trash-error {
+  margin: 12px 22px 0; padding: 9px 12px; border-radius: 8px; font-size: .86rem;
+  color: var(--danger); background: color-mix(in srgb, var(--danger) 11%, transparent);
+}
+

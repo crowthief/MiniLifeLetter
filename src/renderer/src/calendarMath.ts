@@ -1,4 +1,5 @@
-export type CalKind = 'jalali' | 'gregorian'
+import type { CalKind } from '../../shared/types'
+export type { CalKind }
 
 const iso = (d: Date): string => {
   const p = (n: number): string => String(n).padStart(2, '0')
@@ -21,9 +22,9 @@ const parts = (d: Date, kind: CalKind): { y: number; m: number; d: number } => {
 export const noon = (isoDate: string): Date => new Date(isoDate + 'T12:00:00')
 
 export interface Cell { iso: string; day: number }
-export interface Month { title: string; offset: number; cells: Cell[] }
+export interface Month { title: string; year: number; month: number; offset: number; cells: Cell[] }
 
-/** Month containing `anchor`. `offset` = empty cells before day 1 (week starts Saturday for Jalali, Monday... Sunday for Gregorian). */
+/** Month containing `anchor`. `offset` = empty cells before day 1 (week starts Saturday for Jalali, Sunday for Gregorian). */
 export function monthOf(anchorIso: string, kind: CalKind): Month {
   const anchor = noon(anchorIso)
   const target = parts(anchor, kind)
@@ -38,7 +39,7 @@ export function monthOf(anchorIso: string, kind: CalKind): Month {
   const title = new Intl.DateTimeFormat(`fa-IR-u-ca-${kind === 'jalali' ? 'persian' : 'gregory'}`, {
     year: 'numeric', month: 'long'
   }).format(anchor)
-  return { title, offset, cells }
+  return { title, year: target.y, month: target.m, offset, cells }
 }
 
 /** Anchor date in the previous/next month of the same calendar. */

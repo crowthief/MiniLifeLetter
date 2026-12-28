@@ -5,8 +5,11 @@ import { streak, wordCount } from './stats'
 
 export function StatsPanel({ entries, today, onClose }: { entries: Entry[]; today: string; onClose: () => void }) {
   const fa = new Intl.NumberFormat('fa-IR')
-  const words = entries.reduce((n, e) => n + wordCount(e), 0)
-  const days = streak(entries, today)
+  const daily = entries.filter((e) => (e.scope ?? 'day') === 'day')
+  const monthlyCount = entries.filter((e) => e.scope === 'month').length
+  const yearlyCount = entries.filter((e) => e.scope === 'year').length
+  const words = daily.reduce((n, e) => n + wordCount(e), 0)
+  const days = streak(daily, today)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose() }
@@ -23,8 +26,8 @@ export function StatsPanel({ entries, today, onClose }: { entries: Entry[]; toda
         </header>
         <div className="stats-grid">
           <div className="stat-cell">
-            <strong>{fa.format(entries.length)}</strong>
-            <span>خاطره</span>
+            <strong>{fa.format(daily.length)}</strong>
+            <span>خاطره روزانه</span>
           </div>
           <div className="stat-cell">
             <strong>{fa.format(words)}</strong>
@@ -35,6 +38,14 @@ export function StatsPanel({ entries, today, onClose }: { entries: Entry[]; toda
             <span>روز پیاپی</span>
           </div>
         </div>
+        {(monthlyCount > 0 || yearlyCount > 0) && (
+          <p className="stats-extra">
+            {[
+              monthlyCount > 0 ? `${fa.format(monthlyCount)} مرور ماهانه` : '',
+              yearlyCount > 0 ? `${fa.format(yearlyCount)} مرور سالانه` : ''
+            ].filter(Boolean).join(' · ')}
+          </p>
+        )}
       </div>
     </div>
   )

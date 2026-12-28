@@ -10,14 +10,34 @@ import { IconBtn, IconTrash } from './Icons'
 import { SlashMenu } from './SlashMenu'
 import { attachSmoothCaret } from './smoothCaret'
 import { dayLabel, readingMinutes, wordsOf } from './writing'
+import { periodCalendarLabel, periodLabel } from '../../shared/periods'
 import type { CalKind } from './calendarMath'
 
-type Props = { entry: Entry; kind: CalKind; onSaved: (e: Entry) => void; onTrash: (id: string) => void }
+type Props = {
+  entry: Entry
+  kind: CalKind
+  relatedMonthly?: Entry[]
+  relatedDaily?: Entry[]
+  onOpenEntry?: (id: string) => void
+  onSaved: (e: Entry) => void
+  onTrash: (id: string) => void
+}
 
 const GOAL = 200 // daily words goal shown on the progress bar
 const fa = new Intl.NumberFormat('fa-IR')
 
-export function Editor({ entry, kind, onSaved, onTrash }: Props) {
+const snippet = (e: Entry): string => {
+  const txt = (e.format === 'rich' ? e.body.replace(/<[^>]*>/g, ' ') : e.body).replace(/\s+/g, ' ').trim()
+  return txt.length > 90 ? `${txt.slice(0, 90)}…` : txt
+}
+
+const shortDate = (iso: string, kind: CalKind): string =>
+  new Intl.DateTimeFormat(`fa-IR-u-ca-${kind === 'jalali' ? 'persian' : 'gregory'}`, { month: 'short', day: 'numeric' })
+    .format(new Date(iso + 'T12:00:00'))
+
+export function Editor({ entry, kind, relatedMonthly = [], relatedDaily = [], onOpenEntry, onSaved, onTrash }: Props) {
+  const scope = entry.scope ?? 'day'
+  const isPeriod = scope !== 'day'
   const [title, setTitle] = useState(entry.title)
   const [tags, setTags] = useState<string[]>(entry.tags)
   const [format, setFormat] = useState<EntryFormat>(entry.format)
@@ -37,7 +57,14 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
   async function persist() {
     const l = latest.current
     const r = await window.api.saveEntry({
-      id: entry.id, title: l.title, body: bodyRef.current, format: l.format, entryDate: entry.entryDate, tags: l.tags
+      id: entry.id,
+      title: l.title,
+      body: bodyRef.current,
+      format: l.format,
+      entryDate: entry.entryDate,
+      scope,
+      periodKey: entry.periodKey ?? null,
+      tags: l.tags
     })
     if (r.ok) onSaved(r.value)
     setStatus('saved')
@@ -115,18 +142,32 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
   }
 
   const progress = Math.min(1, words / GOAL)
-  const label = useMemo(() => dayLabel(entry.entryDate, kind), [entry.entryDate, kind])
+  const label = useMemo(() => {
+    if (scope === 'day') return dayLabel(entry.entryDate, kind)
+    return periodLabel(scope, entry.periodKey)
+  }, [entry.entryDate, entry.periodKey, kind, scope])
+  const calBadge = isPeriod ? periodCalendarLabel(entry.periodKey) : ''
+  const contextKind: CalKind = entry.periodKey?.startsWith('gregorian:') ? 'gregorian' : 'jalali'
+  const contextSummary = scope === 'month'
+    ? `خاطره‌های این ماه (${fa.format(relatedDaily.length)})`
+    : `مرور این سال (${fa.format(relatedMonthly.length)} ماه · ${fa.format(relatedDaily.length)} خاطره)`
 
   return (
     <section className={`editor paper${typewriter ? ' typewriter' : ''}`}>
       <header className="editor-head">
-        <p className="day-label">{label}</p>
+        <p className="day-label period-head-label">
+          {isPeriod && <span className="period-badge">{scope === 'month' ? 'مرور ماه' : 'مرور سال'}</span>}
+          <span>{label}</span>
+          {calBadge && <span className="period-cal-note">{calBadge}</span>}
+        </p>
         <div className="editor-actions">
           <span className="status" role="status">{status === 'saving' ? 'در حال ذخیره…' : 'ذخیره شد'}</span>
           <IconBtn icon={<IconTrash />} label="حذف" onClick={() => onTrash(entry.id)} />
         </div>
       </header>
-      <input className="title" placeholder="عنوان (اختیاری)" value={title}
+      <input className="title"
+        placeholder={scope === 'month' ? 'عنوان مرور ماه (اختیاری)' : scope === 'year' ? 'عنوان مرور سال (اختیاری)' : 'عنوان (اختیاری)'}
+        value={title}
         onChange={(e) => { setTitle(e.target.value); schedule() }} />
       <div className="meta">
         <button className="link" onClick={() => switchFormat(format === 'rich' ? 'markdown' : 'rich')}>
@@ -148,6 +189,57 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
         <input placeholder="برچسب جدید…" value={tagInput} onChange={(e) => setTagInput(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addTag() } }} />
       </div>
+      {isPeriod && (
+        <details className="period-context">
+          <summary>{contextSummary}</summary>
+          <div className="period-context-body">
+            {scope === 'year' && (
+              <div className="period-context-group">
+                <strong>مرورهای ماهانه</strong>
+                {relatedMonthly.length > 0 ? (
+                  <ul>
+                    {relatedMonthly.map((m) => (
+                      <li key={m.id}>
+                        <button type="button" className="context-item" onClick={() => onOpenEntry?.(m.id)}>
+                          <span className="context-meta">{periodLabel('month', m.periodKey)}</span>
+                          <span className="context-title">{m.title || 'بدون عنوان'}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="context-empty">هنوز مرور ماهانه‌ای برای این سال ثبت نشده است.</p>
+                )}
+              </div>
+            )}
+            <div className="period-context-group">
+              {scope === 'year' && <strong>خاطره‌های روزانه</strong>}
+              {relatedDaily.length > 0 ? (
+                <ul>
+                  {relatedDaily.map((d) => {
+                    const text = snippet(d)
+                    return (
+                      <li key={d.id}>
+                        <button type="button" className="context-item" onClick={() => onOpenEntry?.(d.id)}>
+                          <span className="context-meta">{shortDate(d.entryDate, contextKind)}</span>
+                          <span className="context-content">
+                            <span className="context-title">{d.title || 'بدون عنوان'}</span>
+                            {text && <small>{text}</small>}
+                          </span>
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              ) : (
+                <p className="context-empty">
+                  {scope === 'month' ? 'هنوز خاطره‌ای برای این ماه ثبت نشده است.' : 'هنوز خاطره‌ای برای این سال ثبت نشده است.'}
+                </p>
+              )}
+            </div>
+          </div>
+        </details>
+      )}
       <div className="body-host" ref={setHost}>
         {format === 'rich' && editor ? (
           <>
@@ -164,7 +256,7 @@ export function Editor({ entry, kind, onSaved, onTrash }: Props) {
         <span>{fa.format(words)} کلمه</span>
         <span>حدود {fa.format(readingMinutes(words))} دقیقه خواندن</span>
         <span className="goal" role="progressbar" aria-valuemin={0} aria-valuemax={GOAL} aria-valuenow={Math.min(words, GOAL)}
-          aria-label="هدف نوشتن امروز"><i style={{ width: `${progress * 100}%` }} /></span>
+          aria-label={isPeriod ? 'هدف نوشتن این مرور' : 'هدف نوشتن امروز'}><i style={{ width: `${progress * 100}%` }} /></span>
       </footer>
     </section>
   )

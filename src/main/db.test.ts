@@ -130,4 +130,43 @@ describe('JournalDb', () => {
     expect(db.getImage(id)).toBeUndefined()
     db.close()
   })
+
+  it('migrates an older DB without scope/period_key columns and enforces one active entry per period', () => {
+    const old = new Database(path)
+    old.pragma(`cipher='sqlcipher'`)
+    old.pragma(`key="x'${KEY}'"`)
+    old.exec(`CREATE TABLE entries (id TEXT PRIMARY KEY, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL DEFAULT '',
+      format TEXT NOT NULL DEFAULT 'rich', entry_date TEXT NOT NULL, created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL, deleted_at INTEGER)`)
+    old.prepare(`INSERT INTO entries (id, title, body, entry_date, created_at, updated_at)
+      VALUES ('old1', 'قدیمی', 'متن', '2025-01-01', 1, 1)`).run()
+    old.close()
+
+    const db = new JournalDb(path, KEY)
+    const oldList = db.list()
+    expect(oldList[0].scope).toBe('day')
+    expect(oldList[0].periodKey).toBeNull()
+
+    const m1 = db.save({
+      title: 'دی', body: 'خلاصه', format: 'rich', entryDate: '2026-12-22',
+      scope: 'month', periodKey: 'jalali:1405-10', tags: []
+    })
+    // Saving same period without id updates the existing active row instead of duplicating it.
+    const m1Again = db.save({
+      title: 'دی ویرایش‌شده', body: 'خلاصه جدید', format: 'rich', entryDate: '2026-12-22',
+      scope: 'month', periodKey: 'jalali:1405-10', tags: []
+    })
+    expect(m1Again.id).toBe(m1.id)
+    expect(db.list().filter((x) => x.scope === 'month')).toHaveLength(1)
+
+    // Trashing allows creating a fresh reflection for the same month; restoring the old one fails with PERIOD_EXISTS.
+    db.trash(m1.id)
+    const m2 = db.save({
+      title: 'دی تازه', body: 'متن تازه', format: 'rich', entryDate: '2026-12-22',
+      scope: 'month', periodKey: 'jalali:1405-10', tags: []
+    })
+    expect(m2.id).not.toBe(m1.id)
+    expect(() => db.restore(m1.id)).toThrow('PERIOD_EXISTS')
+    db.close()
+  })
 })

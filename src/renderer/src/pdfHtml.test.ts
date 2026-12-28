@@ -3,7 +3,8 @@ import type { Entry } from '../../shared/types'
 import { buildMarkdownExport, buildPdfHtml, markdownToHtml } from './pdfHtml'
 
 const e = (o: Partial<Entry>): Entry => ({
-  id: '1', title: 't', body: 'b', format: 'rich', entryDate: '2026-01-02', createdAt: 0, updatedAt: 0,
+  id: '1', title: 't', body: 'b', format: 'rich', entryDate: '2026-01-02',
+  scope: 'day', periodKey: null, createdAt: 0, updatedAt: 0,
   deletedAt: null, tags: [], ...o
 })
 
@@ -60,5 +61,22 @@ describe('buildMarkdownExport', () => {
     expect(out).toContain('سلام & درود')
     expect(out).toContain('- مورد')
     expect(out).toContain('**متن دوم**')
+  })
+
+  it('groups yearly, monthly, and daily reflections separately in PDF and Markdown', () => {
+    const sample = [
+      e({ id: 'd1', title: 'روزانه', entryDate: '2026-12-28', body: 'متن روز' }),
+      e({ id: 'm1', title: 'جمع‌بندی دی', scope: 'month', periodKey: 'jalali:1405-10', entryDate: '2026-12-22', body: 'متن ماه' }),
+      e({ id: 'y1', title: 'جمع‌بندی سال', scope: 'year', periodKey: 'jalali:1405', entryDate: '2026-03-21', body: 'متن سال' })
+    ]
+    const pdf = buildPdfHtml(sample, (d) => d)
+    expect(pdf.indexOf('مرور سالانه')).toBeLessThan(pdf.indexOf('مرور ماهانه'))
+    expect(pdf.indexOf('مرور ماهانه')).toBeLessThan(pdf.indexOf('خاطره‌های روزانه'))
+    expect(pdf).toContain('دی')
+    expect(pdf).toContain('۱۴۰۵')
+
+    const md = buildMarkdownExport(sample, (d) => d)
+    expect(md.indexOf('# مرور سالانه')).toBeLessThan(md.indexOf('# مرور ماهانه'))
+    expect(md.indexOf('# مرور ماهانه')).toBeLessThan(md.indexOf('# خاطره‌های روزانه'))
   })
 })

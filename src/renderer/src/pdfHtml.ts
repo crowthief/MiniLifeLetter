@@ -1,4 +1,5 @@
 import type { Entry } from '../../shared/types'
+import { periodCalendarLabel, periodLabel } from '../../shared/periods'
 
 const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -98,14 +99,33 @@ export function markdownToHtml(md: string): string {
   return out.join('')
 }
 
-/** HTML for the PDF. Markdown entries are safely rendered to HTML; rich entries keep their HTML. */
+const entryMetaLabel = (e: Entry, dateLabel: (iso: string) => string): string => {
+  const scope = e.scope ?? 'day'
+  if (scope === 'day') return dateLabel(e.entryDate)
+  const label = periodLabel(scope, e.periodKey)
+  const cal = periodCalendarLabel(e.periodKey)
+  return cal ? `${label} (${cal})` : label
+}
+
+const byDateAsc = (a: Entry, b: Entry): number =>
+  a.entryDate.localeCompare(b.entryDate) || a.createdAt - b.createdAt
+
+/** HTML for the PDF. Groups yearly/monthly reflections separately when present. */
 export function buildPdfHtml(entries: Entry[], dateLabel: (iso: string) => string): string {
-  return [...entries].sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.createdAt - b.createdAt)
-    .map((e) => {
-      const body = e.format === 'rich' ? e.body : markdownToHtml(e.body)
-      const tags = e.tags.length ? ` · ${e.tags.map((t) => '#' + esc(t)).join(' ')}` : ''
-      return `<article><h1>${esc(e.title || 'بدون عنوان')}</h1><small>${esc(dateLabel(e.entryDate))}${tags}</small>${body}</article>`
-    }).join('')
+  const renderEntry = (e: Entry): string => {
+    const body = e.format === 'rich' ? e.body : markdownToHtml(e.body)
+    const tags = e.tags.length ? ` · ${e.tags.map((t) => '#' + esc(t)).join(' ')}` : ''
+    return `<article><h1>${esc(e.title || 'بدون عنوان')}</h1><small>${esc(entryMetaLabel(e, dateLabel))}${tags}</small>${body}</article>`
+  }
+  const yearly = entries.filter((e) => e.scope === 'year').sort(byDateAsc)
+  const monthly = entries.filter((e) => e.scope === 'month').sort(byDateAsc)
+  const daily = entries.filter((e) => (e.scope ?? 'day') === 'day').sort(byDateAsc)
+  if (yearly.length === 0 && monthly.length === 0) return daily.map(renderEntry).join('')
+  const parts: string[] = []
+  if (yearly.length > 0) parts.push(`<section class="export-section"><h2 class="section-heading">مرور سالانه</h2>${yearly.map(renderEntry).join('')}</section>`)
+  if (monthly.length > 0) parts.push(`<section class="export-section"><h2 class="section-heading">مرور ماهانه</h2>${monthly.map(renderEntry).join('')}</section>`)
+  if (daily.length > 0) parts.push(`<section class="export-section"><h2 class="section-heading">خاطره‌های روزانه</h2>${daily.map(renderEntry).join('')}</section>`)
+  return parts.join('')
 }
 
 function richToPlain(html: string): string {
@@ -124,15 +144,29 @@ function richToPlain(html: string): string {
     .trim()
 }
 
-/** Readable single-file Markdown export of all entries ordered oldest-first. */
+/** Readable single-file Markdown export ordered oldest-first, separating yearly/monthly sections when present. */
 export function buildMarkdownExport(entries: Entry[], dateLabel: (iso: string) => string): string {
-  return [...entries]
-    .sort((a, b) => a.entryDate.localeCompare(b.entryDate) || a.createdAt - b.createdAt)
-    .map((e) => {
-      const title = e.title || 'بدون عنوان'
-      const tags = e.tags.length ? ` · ${e.tags.map((t) => '#' + t).join(' ')}` : ''
-      const body = e.format === 'rich' ? richToPlain(e.body) : e.body.trim()
-      return `# ${title}\n\n_${dateLabel(e.entryDate)}${tags}_\n\n${body}`.trimEnd()
-    })
-    .join('\n\n---\n\n') + '\n'
+  const renderEntry = (e: Entry): string => {
+    const title = e.title || 'بدون عنوان'
+    const tags = e.tags.length ? ` · ${e.tags.map((t) => '#' + t).join(' ')}` : ''
+    const body = e.format === 'rich' ? richToPlain(e.body) : e.body.trim()
+    return `## ${title}\n\n_${entryMetaLabel(e, dateLabel)}${tags}_\n\n${body}`.trimEnd()
+  }
+  const renderPlainEntry = (e: Entry): string => {
+    const title = e.title || 'بدون عنوان'
+    const tags = e.tags.length ? ` · ${e.tags.map((t) => '#' + t).join(' ')}` : ''
+    const body = e.format === 'rich' ? richToPlain(e.body) : e.body.trim()
+    return `# ${title}\n\n_${entryMetaLabel(e, dateLabel)}${tags}_\n\n${body}`.trimEnd()
+  }
+  const yearly = entries.filter((e) => e.scope === 'year').sort(byDateAsc)
+  const monthly = entries.filter((e) => e.scope === 'month').sort(byDateAsc)
+  const daily = entries.filter((e) => (e.scope ?? 'day') === 'day').sort(byDateAsc)
+  if (yearly.length === 0 && monthly.length === 0) {
+    return daily.map(renderPlainEntry).join('\n\n---\n\n') + '\n'
+  }
+  const sections: string[] = []
+  if (yearly.length > 0) sections.push(`# مرور سالانه\n\n${yearly.map(renderEntry).join('\n\n---\n\n')}`)
+  if (monthly.length > 0) sections.push(`# مرور ماهانه\n\n${monthly.map(renderEntry).join('\n\n---\n\n')}`)
+  if (daily.length > 0) sections.push(`# خاطره‌های روزانه\n\n${daily.map(renderEntry).join('\n\n---\n\n')}`)
+  return sections.join('\n\n===\n\n') + '\n'
 }

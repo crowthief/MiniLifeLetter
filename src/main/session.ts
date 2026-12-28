@@ -2,6 +2,7 @@ import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 
 import { join } from 'node:path'
 import { decryptBackup, isEncryptedBackup, packEncryptedBackup, unpackBackup } from './backup'
 import { isFuture } from '../shared/dates'
+import { isFuturePeriod, isValidPeriodKey, periodStartIso } from '../shared/periods'
 import { Accounts } from './accounts'
 import { dbKeyHex } from './crypto'
 import { JournalDb } from './db'
@@ -14,7 +15,7 @@ import type { AccountInfo, AuthError, EntryInput, Result, Status } from '../shar
 const KNOWN: AuthError[] = [
   'PASSWORD_TOO_SHORT', 'WRONG_PASSWORD', 'WRONG_RECOVERY_PHRASE', 'INVALID_RECOVERY_PHRASE',
   'VAULT_EXISTS', 'BAD_BACKUP', 'WRONG_BACKUP_PASSWORD', 'BAD_IMAGE', 'BAD_NAME', 'NO_ACCOUNT',
-  'FUTURE_DATE', 'LOCKED', 'IO_ERROR'
+  'FUTURE_DATE', 'PERIOD_EXISTS', 'LOCKED', 'IO_ERROR'
 ]
 const OK = { ok: true, value: null } as const
 
@@ -176,9 +177,7 @@ export class Session {
     try {
       return { ok: true, value: fn(this.db) }
     } catch (e) {
-      return e instanceof Error && e.message === 'BAD_IMAGE'
-        ? { ok: false, error: 'BAD_IMAGE' }
-        : { ok: false, error: 'UNKNOWN' }
+      return fail(e)
     }
   }
 
@@ -320,8 +319,19 @@ export class Session {
   }
 
   save(input: EntryInput) {
+    const scope = input.scope ?? 'day'
+    if (scope === 'month' || scope === 'year') {
+      if (!isValidPeriodKey(scope, input.periodKey) || isFuturePeriod(scope, input.periodKey)) {
+        return { ok: false, error: 'FUTURE_DATE' } as const
+      }
+      const startIso = periodStartIso(scope, input.periodKey)
+      if (!startIso || isFuture(startIso)) {
+        return { ok: false, error: 'FUTURE_DATE' } as const
+      }
+      return this.withDb((d) => d.save({ ...input, scope, periodKey: input.periodKey, entryDate: startIso }))
+    }
     if (isFuture(input.entryDate)) return { ok: false, error: 'FUTURE_DATE' } as const
-    return this.withDb((d) => d.save(input))
+    return this.withDb((d) => d.save({ ...input, scope: 'day', periodKey: null }))
   }
   list() {
     return this.withDb((d) => d.list())
