@@ -1,8 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_SETTINGS } from '../shared/types'
-import { inspectBackup, packBackup, packBackupV1, unpackBackup } from './backup'
+import {
+  decryptBackup,
+  inspectBackup,
+  isEncryptedBackup,
+  packBackup,
+  packBackupV1,
+  packEncryptedBackup,
+  unpackBackup
+} from './backup'
 
 const wrapped = { iv: '00112233445566778899aabb', ct: 'deadbeef', tag: '00112233445566778899aabbccddeeff' }
+const FAST_KDF = { iterations: 1, memoryKiB: 1024, parallelism: 1 }
 
 const vault = (kdf: object = {}, overrides: object = {}): Buffer =>
   Buffer.from(JSON.stringify({
@@ -14,6 +23,62 @@ const vault = (kdf: object = {}, overrides: object = {}): Buffer =>
   }))
 
 describe('backup format', () => {
+  it('encrypts MLLBK3 end-to-end and hides metadata while locked', async () => {
+    const db = Buffer.from([1, 2, 3, 4, 5])
+    const packed = await packEncryptedBackup(vault(), db, 'backup-secret-1', {
+      createdAt: '2026-12-28T10:00:00.000Z',
+      entryCount: 42,
+      settings: { ...DEFAULT_SETTINGS, theme: 'dark', font: 'sahel' },
+      kdfOverrides: FAST_KDF
+    })
+    expect(isEncryptedBackup(packed)).toBe(true)
+
+    // Metadata must NOT be visible in plaintext before unlocking.
+    expect(packed.toString('utf8')).not.toContain('sahel')
+    expect(packed.toString('utf8')).not.toContain('2026-12-28T10:00:00.000Z')
+    const meta = inspectBackup(packed)
+    expect(meta).toEqual({
+      format: 3,
+      locked: true,
+      createdAt: null,
+      entryCount: null,
+      hasSettings: false,
+      byteLength: packed.length
+    })
+
+    // Wrong password and tampered ciphertext both fail with WRONG_BACKUP_PASSWORD.
+    await expect(decryptBackup(packed, 'wrong-password-1')).rejects.toThrow('WRONG_BACKUP_PASSWORD')
+    const tampered = Buffer.from(packed)
+    tampered[tampered.length - 1] ^= 0xff
+    await expect(decryptBackup(tampered, 'backup-secret-1')).rejects.toThrow('WRONG_BACKUP_PASSWORD')
+
+    // Correct password unlocks full payload and metadata.
+    const r = await decryptBackup(packed, 'backup-secret-1')
+    expect(r.format).toBe(3)
+    expect(r.db.equals(db)).toBe(true)
+    expect(r.meta.locked).toBe(false)
+    expect(r.meta.entryCount).toBe(42)
+    expect(r.meta.createdAt).toBe('2026-12-28T10:00:00.000Z')
+    expect(r.settings?.theme).toBe('dark')
+    expect(r.settings?.font).toBe('sahel')
+  })
+
+  it('rejects short backup passwords when creating MLLBK3', async () => {
+    await expect(packEncryptedBackup(vault(), Buffer.from([1]), 'short', { kdfOverrides: FAST_KDF }))
+      .rejects.toThrow('PASSWORD_TOO_SHORT')
+  })
+
+  it('rejects absurd KDF costs in MLLBK3 before running argon2', () => {
+    const header = Buffer.from(JSON.stringify({
+      format: 3,
+      kdf: { salt: '0123456789abcdef', iterations: 99, memoryKiB: 8_000_000, parallelism: 1 }
+    }))
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(header.length)
+    const crafted = Buffer.concat([Buffer.from('MLLBK3\n'), len, header, Buffer.alloc(64)])
+    expect(() => inspectBackup(crafted)).toThrow('BAD_BACKUP')
+  })
+
   it('round-trips MLLBK2 vault, db, metadata, and sanitized settings', () => {
     const db = Buffer.from([1, 2, 3, 4])
     const packed = packBackup(vault(), db, {

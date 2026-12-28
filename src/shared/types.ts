@@ -30,6 +30,7 @@ export type AuthError =
   | 'LOCKED'
   | 'BAD_IMAGE'
   | 'BAD_BACKUP'
+  | 'WRONG_BACKUP_PASSWORD'
   | 'BAD_NAME'
   | 'NO_ACCOUNT'
   | 'FUTURE_DATE'
@@ -40,7 +41,9 @@ export type Result<T> = { ok: true; value: T } | { ok: false; error: AuthError }
 
 export interface BackupPreview {
   token: string
-  format: 1 | 2
+  format: 1 | 2 | 3
+  /** True for encrypted MLLBK3 files before the backup password has been verified. */
+  locked: boolean
   createdAt: string | null
   entryCount: number | null
   hasSettings: boolean
@@ -76,15 +79,13 @@ export const DEFAULT_SETTINGS: Settings = {
 }
 
 export interface Api {
-  /** Native save dialog + encrypted backup file. `true` = saved, `false` = user cancelled. */
-  backup(): Promise<Result<boolean>>
-  /** Native open dialog. Replaces current data (old files are kept) and locks the app. */
-  restore(): Promise<Result<boolean>>
-  /** Native open dialog + backup validation & metadata preview. `null` = user cancelled. */
+  /** Native save dialog + password-encrypted MLLBK3 backup file. `true` = saved, `false` = user cancelled. */
+  backup(opts: { password: string; useAccountPassword?: boolean }): Promise<Result<boolean>>
+  /** Native open dialog + backup validation/header inspection. `null` = user cancelled. Login screen only. */
   pickRestore(): Promise<Result<BackupPreview | null>>
-  /** Applies the previously picked backup identified by token. */
-  confirmRestore(token: string): Promise<Result<boolean>>
-  /** Creates a brand-new account from the previously picked backup identified by token. */
+  /** Verifies the backup password for an encrypted MLLBK3 file and returns unlocked metadata. */
+  unlockBackup(token: string, password: string): Promise<Result<BackupPreview>>
+  /** Creates a brand-new account from the previously picked & verified backup identified by token. */
   confirmRestoreAsAccount(token: string, name: string, color: string): Promise<Result<AccountInfo>>
   /** Native save dialog + PDF of the given HTML. */
   exportPdf(html: string): Promise<Result<boolean>>

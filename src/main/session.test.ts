@@ -23,34 +23,70 @@ afterEach(() => {
 const entry = { title: 'x', body: 'راز', format: 'rich' as const, entryDate: '2026-01-01', tags: [] as string[] }
 
 describe('backup and restore', () => {
-  it('restores into a fresh install and opens with the original password', async () => {
+  it('restores an encrypted MLLBK3 backup as a separate new account and opens with its account password', async () => {
     const s1 = mk(a)
-    await s1.create('acc', '#6b8f71', 'password-one')
+    await s1.create('BackupOwner', '#6b8f71', 'backup-acc-pass')
     s1.save(entry)
     writeFileSync(s1.settingsPath!, JSON.stringify({ theme: 'dark', font: 'sahel', fontSize: 20, idleMinutes: 10, reminder: '21:30' }))
-    const bk = s1.backup()
+
+    // Rejects short backup password and wrong account password when useAccountPassword is true.
+    expect(await s1.backup('short')).toEqual({ ok: false, error: 'PASSWORD_TOO_SHORT' })
+    expect(await s1.backup('wrong-acc-pass', true)).toEqual({ ok: false, error: 'WRONG_PASSWORD' })
+
+    const bk = await s1.backup('separate-bk-pass')
     expect(bk.ok).toBe(true)
+    const buf = (bk as { value: Buffer }).value
     s1.lock()
 
     const s2 = mk(b)
-    await s2.create('acc', '#6b8f71', 'temp-password')
-    expect(s2.restoreBackup((bk as { value: Buffer }).value).ok).toBe(true)
-    expect((await s2.unlock('password-one')).ok).toBe(true)
-    const list = s2.list()
-    expect(list.ok && list.value.map((e) => e.body)).toEqual(['راز'])
-    const restoredSettings = JSON.parse(readFileSync(s2.settingsPath!, 'utf8'))
-    expect(restoredSettings).toEqual({ theme: 'dark', font: 'sahel', fontSize: 20, idleMinutes: 10, reminder: '21:30' })
+    await s2.create('Existing', '#5f84a8', 'existing-pass-1')
+    s2.save({ ...entry, title: 'existing', body: 'موجود' })
+    s2.lock()
+
+    // Missing or wrong backup password fails without creating an account.
+    expect(await s2.restoreAsNewAccount('Restored', '#c0875a', buf)).toEqual({ ok: false, error: 'WRONG_BACKUP_PASSWORD' })
+    expect(await s2.restoreAsNewAccount('Restored', '#c0875a', buf, 'wrong-bk-pass')).toEqual({ ok: false, error: 'WRONG_BACKUP_PASSWORD' })
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
+
+    // Duplicate name rejected without touching existing accounts.
+    expect(await s2.restoreAsNewAccount('Existing', '#c0875a', buf, 'separate-bk-pass')).toEqual({ ok: false, error: 'BAD_NAME' })
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
+
+    // Bad backup rejected without creating an account.
+    expect(await s2.restoreAsNewAccount('Restored', '#c0875a', Buffer.from('garbage garbage'), 'separate-bk-pass')).toEqual({ ok: false, error: 'BAD_BACKUP' })
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
+
+    // Valid encrypted backup creates a brand-new account and preserves Existing.
+    const r = await s2.restoreAsNewAccount('Restored', '#c0875a', buf, 'separate-bk-pass')
+    expect(r.ok).toBe(true)
+    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing', 'Restored'])
+    expect((await s2.unlock('backup-acc-pass')).ok).toBe(true)
+    const restoredList = s2.list()
+    expect(restoredList.ok && restoredList.value.map((e) => e.body)).toEqual(['راز'])
+    expect(JSON.parse(readFileSync(s2.settingsPath!, 'utf8'))).toEqual({
+      theme: 'dark', font: 'sahel', fontSize: 20, idleMinutes: 10, reminder: '21:30'
+    })
+    s2.lock()
+
+    const existingId = s2.status().accounts[0].id
+    s2.select(existingId)
+    expect((await s2.unlock('existing-pass-1')).ok).toBe(true)
+    const existingList = s2.list()
+    expect(existingList.ok && existingList.value.map((e) => e.body)).toEqual(['موجود'])
   })
 
-  it('keeps existing files when restoring over an install', async () => {
+  it('keeps legacy MLLBK2 restoreBackup working in session layer', async () => {
     const s1 = mk(a)
     await s1.create('acc', '#6b8f71', 'password-one')
-    const bk = s1.backup()
+    const { packBackup } = await import('./backup')
+    const dir1 = s1.accounts.dir(s1.status().activeId!)
     s1.lock()
+    const raw = packBackup(readFileSync(join(dir1, 'vault.json')), readFileSync(join(dir1, 'journal.db')))
+
     const s2 = mk(b)
     await s2.create('acc', '#6b8f71', 'password-two')
     s2.lock()
-    s2.restoreBackup((bk as { value: Buffer }).value)
+    expect(s2.restoreBackup(raw).ok).toBe(true)
     expect(readdirSync(s2.accounts.dir(s2.status().activeId!)).some((f) => f.startsWith('journal.db.before-restore-'))).toBe(true)
     expect((await s2.unlock('password-two')).ok).toBe(false)
     expect((await s2.unlock('password-one')).ok).toBe(true)
@@ -66,46 +102,8 @@ describe('backup and restore', () => {
     expect((await s.unlock('password-one')).ok).toBe(true)
   })
 
-  it('refuses backup while locked', () => {
-    expect(mk(a).backup()).toEqual({ ok: false, error: 'LOCKED' })
-  })
-
-  it('restores a backup as a separate new account without overwriting existing accounts', async () => {
-    const s1 = mk(a)
-    await s1.create('BackupOwner', '#6b8f71', 'backup-pass-1')
-    s1.save(entry)
-    writeFileSync(s1.settingsPath!, JSON.stringify({ theme: 'dark', font: 'vazirmatn', fontSize: 18, idleMinutes: 7, reminder: '' }))
-    const bk = s1.backup()
-    s1.lock()
-
-    const s2 = mk(b)
-    await s2.create('Existing', '#5f84a8', 'existing-pass-1')
-    s2.save({ ...entry, title: 'existing', body: 'موجود' })
-    s2.lock()
-
-    // Duplicate name rejected without touching existing accounts
-    expect(s2.restoreAsNewAccount('Existing', '#c0875a', (bk as { value: Buffer }).value)).toEqual({ ok: false, error: 'BAD_NAME' })
-    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
-
-    // Bad backup rejected without creating an account
-    expect(s2.restoreAsNewAccount('Restored', '#c0875a', Buffer.from('garbage garbage'))).toEqual({ ok: false, error: 'BAD_BACKUP' })
-    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing'])
-
-    // Valid backup creates a brand-new account and keeps Existing intact
-    const r = s2.restoreAsNewAccount('Restored', '#c0875a', (bk as { value: Buffer }).value)
-    expect(r.ok).toBe(true)
-    expect(s2.status().accounts.map((x) => x.name)).toEqual(['Existing', 'Restored'])
-    expect((await s2.unlock('backup-pass-1')).ok).toBe(true)
-    const restoredList = s2.list()
-    expect(restoredList.ok && restoredList.value.map((e) => e.body)).toEqual(['راز'])
-    expect(JSON.parse(readFileSync(s2.settingsPath!, 'utf8')).theme).toBe('dark')
-    s2.lock()
-
-    const existingId = s2.status().accounts[0].id
-    s2.select(existingId)
-    expect((await s2.unlock('existing-pass-1')).ok).toBe(true)
-    const existingList = s2.list()
-    expect(existingList.ok && existingList.value.map((e) => e.body)).toEqual(['موجود'])
+  it('refuses backup while locked', async () => {
+    expect(await mk(a).backup('password-one')).toEqual({ ok: false, error: 'LOCKED' })
   })
 })
 

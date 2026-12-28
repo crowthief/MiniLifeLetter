@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { packBackup, unpackBackup } from './backup'
+import { decryptBackup, isEncryptedBackup, packEncryptedBackup, unpackBackup } from './backup'
 import { isFuture } from '../shared/dates'
 import { Accounts } from './accounts'
 import { dbKeyHex } from './crypto'
@@ -13,8 +13,8 @@ import type { AccountInfo, AuthError, EntryInput, Result, Status } from '../shar
 
 const KNOWN: AuthError[] = [
   'PASSWORD_TOO_SHORT', 'WRONG_PASSWORD', 'WRONG_RECOVERY_PHRASE', 'INVALID_RECOVERY_PHRASE',
-  'VAULT_EXISTS', 'BAD_BACKUP', 'BAD_IMAGE', 'BAD_NAME', 'NO_ACCOUNT', 'FUTURE_DATE', 'LOCKED',
-  'IO_ERROR'
+  'VAULT_EXISTS', 'BAD_BACKUP', 'WRONG_BACKUP_PASSWORD', 'BAD_IMAGE', 'BAD_NAME', 'NO_ACCOUNT',
+  'FUTURE_DATE', 'LOCKED', 'IO_ERROR'
 ]
 const OK = { ok: true, value: null } as const
 
@@ -182,7 +182,16 @@ export class Session {
     }
   }
 
-  backup(): Result<Buffer> {
+  async backup(password: string, useAccountPassword = false): Promise<Result<Buffer>> {
+    if (!this.db) return { ok: false, error: 'LOCKED' }
+    if (password.length < MIN_PASSWORD_LENGTH) return { ok: false, error: 'PASSWORD_TOO_SHORT' }
+    if (useAccountPassword) {
+      try {
+        ;(await unlockWithPassword(this.vaultPath, password)).fill(0)
+      } catch (e) {
+        return fail(e)
+      }
+    }
     const r = this.withDb((d) => {
       d.checkpoint()
       return d.list().length
@@ -191,15 +200,14 @@ export class Session {
     try {
       const settingsPath = this.settingsPath
       const settings = settingsPath && existsSync(settingsPath) ? loadSettings(settingsPath) : undefined
-      return {
-        ok: true,
-        value: packBackup(readFileSync(this.vaultPath), readFileSync(this.dbPath), {
-          entryCount: r.value,
-          settings
-        })
-      }
-    } catch {
-      return { ok: false, error: 'IO_ERROR' }
+      const value = await packEncryptedBackup(readFileSync(this.vaultPath), readFileSync(this.dbPath), password, {
+        entryCount: r.value,
+        settings
+      })
+      return { ok: true, value }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : ''
+      return m === 'PASSWORD_TOO_SHORT' ? fail(e) : { ok: false, error: 'IO_ERROR' }
     }
   }
 
@@ -274,13 +282,18 @@ export class Session {
   }
 
   /**
-   * Validates the backup first, creates a separate new account folder, and installs
+   * Validates/decrypts the backup first, creates a separate new account folder, and installs
    * vault/db/optional settings there without touching any existing account.
    */
-  restoreAsNewAccount(name: string, color: string, file: Buffer): Result<AccountInfo> {
+  async restoreAsNewAccount(name: string, color: string, file: Buffer, backupPassword?: string): Promise<Result<AccountInfo>> {
     let unpacked: ReturnType<typeof unpackBackup>
     try {
-      unpacked = unpackBackup(file)
+      if (isEncryptedBackup(file)) {
+        if (!backupPassword) return { ok: false, error: 'WRONG_BACKUP_PASSWORD' }
+        unpacked = await decryptBackup(file, backupPassword)
+      } else {
+        unpacked = unpackBackup(file)
+      }
     } catch (e) {
       return fail(e)
     }

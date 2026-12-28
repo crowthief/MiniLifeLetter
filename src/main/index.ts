@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import {
   BrowserWindow, Menu, Notification, app, dialog, ipcMain, protocol, session as electronSession, shell
 } from 'electron'
-import { inspectBackup } from './backup'
+import { decryptBackup, inspectBackup, isEncryptedBackup } from './backup'
 import { Session } from './session'
 import { loadSettings, sanitize, saveSettings } from './settings'
 import { DEFAULT_SETTINGS, Settings } from '../shared/types'
@@ -22,7 +22,7 @@ const fontsDir = app.isPackaged ? join(process.resourcesPath, 'fonts') : join(ap
 let win: BrowserWindow | null = null
 let idleTimer: NodeJS.Timeout | null = null
 
-let pendingRestore: { token: string; filePath: string } | null = null
+let pendingRestore: { token: string; filePath: string; encrypted: boolean; password?: string } | null = null
 
 const sess = new Session(app.getPath('userData'), () => {
   pendingRestore = null
@@ -62,8 +62,9 @@ function registerIpc(): void {
     resetIdle()
     return settings
   })
-  ipcMain.handle('backup', guard(async () => {
-    const r = sess.backup()
+  ipcMain.handle('backup', guard(async (opts: { password: string; useAccountPassword?: boolean }) => {
+    const password = typeof opts?.password === 'string' ? opts.password : ''
+    const r = await sess.backup(password, Boolean(opts?.useAccountPassword))
     if (!r.ok) return r
     const d = await dialog.showSaveDialog(win!, {
       defaultPath: `MiniLifeLetter-${new Date().toISOString().slice(0, 10)}.mlbackup`,
@@ -76,20 +77,6 @@ function registerIpc(): void {
     } catch {
       return { ok: false, error: 'IO_ERROR' }
     }
-  }))
-  ipcMain.handle('restore', guard(async () => {
-    const d = await dialog.showOpenDialog(win!, {
-      properties: ['openFile'], filters: [{ name: 'پشتیبان MiniLifeLetter', extensions: ['mlbackup'] }]
-    })
-    if (d.canceled || !d.filePaths[0]) return { ok: true, value: false }
-    let file: Buffer
-    try {
-      file = readFileSync(d.filePaths[0])
-    } catch {
-      return { ok: false, error: 'IO_ERROR' }
-    }
-    const r = sess.restoreBackup(file)
-    return r.ok ? { ok: true, value: true } : r
   }))
   ipcMain.handle('pickRestore', guard(async () => {
     pendingRestore = null
@@ -106,26 +93,13 @@ function registerIpc(): void {
     try {
       const meta = inspectBackup(file)
       const token = randomUUID()
-      pendingRestore = { token, filePath: d.filePaths[0] }
+      pendingRestore = { token, filePath: d.filePaths[0], encrypted: isEncryptedBackup(file) }
       return { ok: true, value: { token, ...meta } }
     } catch {
       return { ok: false, error: 'BAD_BACKUP' }
     }
   }))
-  ipcMain.handle('confirmRestore', guard(async (token: string) => {
-    const pending = pendingRestore
-    pendingRestore = null
-    if (!pending || pending.token !== String(token)) return { ok: false, error: 'BAD_BACKUP' }
-    let file: Buffer
-    try {
-      file = readFileSync(pending.filePath)
-    } catch {
-      return { ok: false, error: 'IO_ERROR' }
-    }
-    const r = sess.restoreBackup(file)
-    return r.ok ? { ok: true, value: true } : r
-  }))
-  ipcMain.handle('confirmRestoreAsAccount', guard(async (token: string, name: string, color: string) => {
+  ipcMain.handle('unlockBackup', guard(async (token: string, password: string) => {
     const pending = pendingRestore
     if (!pending || pending.token !== String(token)) return { ok: false, error: 'BAD_BACKUP' }
     let file: Buffer
@@ -135,7 +109,27 @@ function registerIpc(): void {
       pendingRestore = null
       return { ok: false, error: 'IO_ERROR' }
     }
-    const r = sess.restoreAsNewAccount(String(name), String(color), file)
+    try {
+      const unpacked = await decryptBackup(file, String(password))
+      pending.password = String(password)
+      return { ok: true, value: { token: pending.token, ...unpacked.meta } }
+    } catch (e) {
+      const m = e instanceof Error ? e.message : ''
+      return { ok: false, error: m === 'WRONG_BACKUP_PASSWORD' ? 'WRONG_BACKUP_PASSWORD' : 'BAD_BACKUP' }
+    }
+  }))
+  ipcMain.handle('confirmRestoreAsAccount', guard(async (token: string, name: string, color: string) => {
+    const pending = pendingRestore
+    if (!pending || pending.token !== String(token)) return { ok: false, error: 'BAD_BACKUP' }
+    if (pending.encrypted && !pending.password) return { ok: false, error: 'WRONG_BACKUP_PASSWORD' }
+    let file: Buffer
+    try {
+      file = readFileSync(pending.filePath)
+    } catch {
+      pendingRestore = null
+      return { ok: false, error: 'IO_ERROR' }
+    }
+    const r = await sess.restoreAsNewAccount(String(name), String(color), file, pending.password)
     if (r.ok || r.error !== 'BAD_NAME') pendingRestore = null
     if (r.ok) loadActive()
     return r

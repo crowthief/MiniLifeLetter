@@ -2,10 +2,9 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { Api } from '../shared/types'
 
 const api: Api = {
-  backup: () => ipcRenderer.invoke('backup'),
-  restore: () => ipcRenderer.invoke('restore'),
+  backup: (opts) => ipcRenderer.invoke('backup', opts),
   pickRestore: () => ipcRenderer.invoke('pickRestore'),
-  confirmRestore: (token) => ipcRenderer.invoke('confirmRestore', token),
+  unlockBackup: (token, password) => ipcRenderer.invoke('unlockBackup', token, password),
   confirmRestoreAsAccount: (token, name, color) => ipcRenderer.invoke('confirmRestoreAsAccount', token, name, color),
   exportPdf: (html) => ipcRenderer.invoke('exportPdf', html),
   exportMarkdown: (content) => ipcRenderer.invoke('exportMarkdown', content),

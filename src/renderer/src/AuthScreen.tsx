@@ -29,6 +29,7 @@ export const MESSAGES: Record<AuthError, string> = {
   LOCKED: 'برنامه قفل است.',
   BAD_IMAGE: 'تصویر معتبر نیست (فقط PNG، JPEG، GIF و WebP تا ۱۰ مگابایت).',
   BAD_BACKUP: 'فایل پشتیبان معتبر نیست.',
+  WRONG_BACKUP_PASSWORD: 'رمز فایل پشتیبان اشتباه است یا فایل آسیب دیده است.',
   BAD_NAME: 'نام حساب خالی است، بیش از ۳۰ حرف است یا تکراری است.',
   NO_ACCOUNT: 'این حساب پیدا نشد.',
   FUTURE_DATE: 'برای روزهای آینده نمی‌شود خاطره ثبت کرد.',
@@ -180,34 +181,73 @@ function RestoreAccountForm(p: {
   onCancel: () => void
   onRestored: (a: AccountInfo) => void
 }) {
+  const [info, setInfo] = useState<BackupPreview>(p.preview)
+  const [backupPassword, setBackupPassword] = useState('')
   const [name, setName] = useState('')
   const [color, setColor] = useState(ACCOUNT_COLORS[0])
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const nameId = useId()
 
+  async function unlock(e: React.FormEvent) {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    const r = await window.api.unlockBackup(info.token, backupPassword)
+    setBusy(false)
+    if (!r.ok) return setError(MESSAGES[r.error])
+    setBackupPassword('')
+    setInfo(r.value)
+  }
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
     setBusy(true)
-    const r = await window.api.confirmRestoreAsAccount(p.preview.token, name, color)
+    const r = await window.api.confirmRestoreAsAccount(info.token, name, color)
     setBusy(false)
     if (!r.ok) return setError(MESSAGES[r.error])
     p.onRestored(r.value)
+  }
+
+  if (info.locked) {
+    return (
+      <Frame>
+        <h1>رمز فایل پشتیبان</h1>
+        <p className="sub">این فایل پشتیبان رمزنگاری شده است ({formatBackupSize(info.byteLength)}). رمزی که هنگام پشتیبان‌گیری تعیین کرده‌اید را وارد کنید.</p>
+        <form className="auth-form" onSubmit={unlock}>
+          <PasswordField label="رمز فایل پشتیبان" name="backup-password" value={backupPassword}
+            onChange={setBackupPassword} autoFocus autoComplete="off" />
+          <ErrorBox text={error} />
+          <button className="primary" type="submit" disabled={busy || !backupPassword}>
+            {busy ? 'در حال رمزگشایی…' : 'باز کردن فایل پشتیبان'}
+          </button>
+        </form>
+        <div className="auth-links">
+          <button className="link" onClick={p.onCancel}>انصراف</button>
+        </div>
+      </Frame>
+    )
   }
 
   return (
     <Frame>
       <Avatar a={{ id: '', name: name.trim() || '؟', color }} size={72} />
       <h1>بازیابی از پشتیبان</h1>
-      <p className="sub">این فایل به‌عنوان یک حساب جداگانه اضافه می‌شود و با رمز خود بکاپ باز خواهد شد.</p>
+      <p className="sub">
+        این فایل به‌عنوان یک حساب جداگانه اضافه می‌شود. پس از ایجاد، برای ورود به حساب از{' '}
+        <strong>رمز اصلی حساب زمان پشتیبان‌گیری</strong> استفاده کنید.
+      </p>
       <div className="restore-preview" role="region" aria-label="مشخصات فایل پشتیبان">
         <ul>
-          <li><span>نسخه فرمت</span><span>{p.preview.format === 2 ? 'جدید (با کنترل سلامت)' : 'قدیمی (نسخه ۱)'}</span></li>
-          {p.preview.createdAt && <li><span>تاریخ ساخت</span><span>{formatBackupDate(p.preview.createdAt)}</span></li>}
-          {p.preview.entryCount !== null && <li><span>تعداد خاطرات</span><span>{fa.format(p.preview.entryCount)}</span></li>}
-          <li><span>حجم فایل</span><span>{formatBackupSize(p.preview.byteLength)}</span></li>
-          <li><span>تنظیمات</span><span>{p.preview.hasSettings ? 'همراه بکاپ' : 'ندارد'}</span></li>
+          <li>
+            <span>نسخه فرمت</span>
+            <span>{info.format === 3 ? 'رمزنگاری‌شده (نسخه ۳)' : info.format === 2 ? 'نسخه ۲ (با کنترل سلامت)' : 'قدیمی (نسخه ۱)'}</span>
+          </li>
+          {info.createdAt && <li><span>تاریخ ساخت</span><span>{formatBackupDate(info.createdAt)}</span></li>}
+          {info.entryCount !== null && <li><span>تعداد خاطرات</span><span>{fa.format(info.entryCount)}</span></li>}
+          <li><span>حجم فایل</span><span>{formatBackupSize(info.byteLength)}</span></li>
+          <li><span>تنظیمات</span><span>{info.hasSettings ? 'همراه بکاپ' : 'ندارد'}</span></li>
         </ul>
       </div>
       <form className="auth-form" onSubmit={submit} style={{ marginTop: 14 }}>

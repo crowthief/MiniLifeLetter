@@ -1,6 +1,6 @@
 import { useState } from 'react'
-import type { BackupPreview, Result, Settings } from '../../shared/types'
-import { MESSAGES, formatBackupDate, formatBackupSize } from './AuthScreen'
+import type { Result, Settings } from '../../shared/types'
+import { MESSAGES } from './AuthScreen'
 import { TimePicker } from './TimePicker'
 
 type Props = {
@@ -12,48 +12,36 @@ type Props = {
   entryCount: number
 }
 
-const fa = new Intl.NumberFormat('fa-IR')
-
 export function SettingsPanel({ settings: s, onChange, onClose, onPdf, onMarkdown, entryCount }: Props) {
   const [msg, setMsg] = useState('')
   const [busy, setBusy] = useState(false)
-  const [preview, setPreview] = useState<BackupPreview | null>(null)
+  const [backupOpen, setBackupOpen] = useState(false)
+  const [useAccountPw, setUseAccountPw] = useState(false)
+  const [bkPw, setBkPw] = useState('')
+  const [bkConfirm, setBkConfirm] = useState('')
 
-  async function backup() {
-    setBusy(true)
-    setMsg('')
-    try {
-      const r = await window.api.backup()
-      setMsg(r.ok ? (r.value ? 'پشتیبان ذخیره شد.' : '') : MESSAGES[r.error])
-    } finally {
-      setBusy(false)
-    }
+  function resetBackupForm() {
+    setBackupOpen(false)
+    setUseAccountPw(false)
+    setBkPw('')
+    setBkConfirm('')
   }
 
-  async function pickRestore() {
-    setBusy(true)
+  async function saveBackup(e: React.FormEvent) {
+    e.preventDefault()
     setMsg('')
-    setPreview(null)
-    try {
-      const r = await window.api.pickRestore()
-      if (!r.ok) setMsg(MESSAGES[r.error])
-      else if (r.value) setPreview(r.value)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  async function confirmRestore() {
-    if (!preview) return
+    if (bkPw.length < 8) return setMsg(MESSAGES.PASSWORD_TOO_SHORT)
+    if (!useAccountPw && bkPw !== bkConfirm) return setMsg('رمز پشتیبان و تکرار آن یکسان نیستند.')
     setBusy(true)
-    setMsg('')
     try {
-      const r = await window.api.confirmRestore(preview.token)
-      setPreview(null)
-      if (!r.ok) setMsg(MESSAGES[r.error])
-      else if (r.value) {
-        setMsg('بازیابی انجام شد. در حال بازگشت به صفحه ورود…')
-        setTimeout(() => window.location.reload(), 600)
+      const r = await window.api.backup({ password: bkPw, useAccountPassword: useAccountPw })
+      if (!r.ok) {
+        setMsg(MESSAGES[r.error])
+      } else if (r.value) {
+        setMsg('فایل پشتیبان رمزنگاری‌شده ذخیره شد.')
+        resetBackupForm()
+      } else {
+        setMsg('')
       }
     } finally {
       setBusy(false)
@@ -129,27 +117,33 @@ export function SettingsPanel({ settings: s, onChange, onClose, onPdf, onMarkdow
           <TimePicker value={s.reminder} onChange={(v) => set('reminder', v)} />
         </div>
         <div className="row">
-          <button className="link" disabled={busy} onClick={() => void backup()}>پشتیبان‌گیری</button>
-          <button className="link" disabled={busy} onClick={() => void pickRestore()}>بازیابی از پشتیبان</button>
+          <button className="link" disabled={busy} onClick={() => { setMsg(''); setBackupOpen(!backupOpen) }}>
+            پشتیبان‌گیری رمزنگاری‌شده
+          </button>
           <button className="link" disabled={busy} onClick={() => void exportPdf()}>خروجی PDF همه‌ی خاطرات</button>
           <button className="link" disabled={busy} onClick={() => void exportMarkdown()}>خروجی Markdown</button>
         </div>
-        {preview && (
-          <div className="restore-preview" role="region" aria-label="پیش‌نمایش فایل پشتیبان">
-            <strong>مشخصات فایل پشتیبان</strong>
-            <ul>
-              <li><span>نسخه فرمت</span><span>{preview.format === 2 ? 'جدید (با کنترل سلامت)' : 'قدیمی (نسخه ۱)'}</span></li>
-              {preview.createdAt && <li><span>تاریخ ساخت</span><span>{formatBackupDate(preview.createdAt)}</span></li>}
-              {preview.entryCount !== null && <li><span>تعداد خاطرات</span><span>{fa.format(preview.entryCount)}</span></li>}
-              <li><span>حجم فایل</span><span>{formatBackupSize(preview.byteLength)}</span></li>
-              <li><span>تنظیمات</span><span>{preview.hasSettings ? 'همراه بکاپ' : 'ندارد'}</span></li>
-            </ul>
-            <small className="sub">اطلاعات فعلی این حساب کنار گذاشته می‌شود (پاک نمی‌شود) و برنامه برای ورود با رمز بکاپ قفل خواهد شد.</small>
+        {backupOpen && (
+          <form className="restore-preview" onSubmit={saveBackup} aria-label="ساخت فایل پشتیبان رمزنگاری‌شده">
+            <strong>رمزگذاری فایل پشتیبان</strong>
+            <small className="sub">کل محتوای بکاپ (خاطرات، عکس‌ها، تاریخ، تعداد و تنظیمات) با این رمز قفل می‌شود. بازیابی فقط از صفحه ورود امکان‌پذیر است.</small>
+            <label className="check-row" style={{ justifyContent: 'flex-start', margin: '2px 0' }}>
+              <input type="checkbox" checked={useAccountPw} onChange={(e) => { setUseAccountPw(e.target.checked); setBkConfirm('') }} />
+              استفاده از رمز فعلی حساب
+            </label>
+            <input type="password" placeholder={useAccountPw ? 'رمز فعلی حساب' : 'رمز فایل پشتیبان (حداقل ۸ کاراکتر)'}
+              value={bkPw} onChange={(e) => setBkPw(e.target.value)} autoFocus />
+            {!useAccountPw && (
+              <input type="password" placeholder="تکرار رمز فایل پشتیبان"
+                value={bkConfirm} onChange={(e) => setBkConfirm(e.target.value)} />
+            )}
             <div className="row">
-              <button disabled={busy} onClick={() => void confirmRestore()}>تأیید و بازیابی</button>
-              <button className="link" disabled={busy} onClick={() => setPreview(null)}>انصراف</button>
+              <button type="submit" disabled={busy || !bkPw || (!useAccountPw && !bkConfirm)}>
+                {busy ? 'در حال رمزنگاری…' : 'ذخیره فایل پشتیبان'}
+              </button>
+              <button type="button" className="link" disabled={busy} onClick={resetBackupForm}>انصراف</button>
             </div>
-          </div>
+          </form>
         )}
         <details className="acct">
           <summary>حساب</summary>
