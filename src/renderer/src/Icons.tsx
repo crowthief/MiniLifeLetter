@@ -17,6 +17,14 @@ export const IconEye = () => svg(<><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 
 export const IconEyeOff = () => svg(<><path d="M3 3l18 18M10.6 5.1A9.7 9.7 0 0 1 12 5c6.5 0 10 7 10 7a17 17 0 0 1-3.2 4M6.5 6.6C3.7 8.4 2 12 2 12s3.5 7 10 7c1.6 0 3-.4 4.3-1M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>)
 export const IconChevron = () => svg(<path d="M15 5l-7 7 7 7" />)
 export const IconWarn = () => svg(<><path d="M12 3l10 18H2L12 3z" /><path d="M12 10v5M12 18h.01" /></>)
+export const IconX = () => svg(<path d="M18 6L6 18M6 6l12 12" />)
+export const IconCheck = () => svg(<path d="M20 6L9 17l-5-5" />)
+export const IconDownload = () => svg(<><path d="M12 3v12M7 10l5 5 5-5M5 20h14" /></>)
+export const IconShield = () => svg(<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />)
+export const IconPalette = () => svg(<><circle cx="12" cy="12" r="9" /><path d="M12 3a9 9 0 0 0 0 18c1.1 0 2-.9 2-2v-1a2 2 0 0 1 2-2h1a4 4 0 0 0 4-4c0-5-4-9-9-9z" /></>)
+export const IconBell = () => svg(<><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" /><path d="M13.7 21a2 2 0 0 1-3.4 0" /></>)
+export const IconUser = () => svg(<><circle cx="12" cy="8" r="4" /><path d="M4 20c0-4 3.6-6 8-6s8 2 8 6" /></>)
+export const IconRestore = () => svg(<><path d="M3 12a9 9 0 1 0 3-6.7L3 8" /><path d="M3 3v5h5" /></>)
 
 type BtnProps = { icon: ReactNode; label: string; onClick: () => void; active?: boolean }
 

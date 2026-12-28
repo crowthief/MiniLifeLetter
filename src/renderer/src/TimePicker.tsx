@@ -52,37 +52,50 @@ export function TimePicker({ value, onChange }: Props) {
     }
   }
 
-  if (!on) {
-    return (
-      <div className="clock off">
-        <button type="button" className="link" onClick={() => set(21, 0)}>روشن کردن یادآور</button>
-      </div>
-    )
-  }
-
   return (
-    <div className="clock" dir="ltr">
-      <div className="clock-head">
-        <button type="button" className={`seg${mode === 'h' ? ' on' : ''}`} onClick={() => setMode('h')}>{fa.format(h)}</button>
-        <span>:</span>
-        <button type="button" className={`seg${mode === 'm' ? ' on' : ''}`} onClick={() => setMode('m')}>{fa.format(m)}</button>
+    <div className="reminder-wrap">
+      <div className="setting-row">
+        <div className="setting-copy">
+          <strong>یادآور روزانه</strong>
+          <small>
+            {on ? `هر روز ساعت ${fa.format(h)}:${fa.format(m)} یادآوری می‌شود.` : 'فقط وقتی برنامه باز است یادآوری ارسال می‌شود.'}
+          </small>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          aria-checked={on}
+          aria-label="یادآور روزانه"
+          className={`switch${on ? ' on' : ''}`}
+          onClick={() => (on ? onChange('') : set(21, 0))}
+        >
+          <i />
+        </button>
       </div>
-      <svg viewBox="0 0 200 200" className="face" role="group" aria-label={mode === 'h' ? 'انتخاب ساعت' : 'انتخاب دقیقه'}
-        onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pick(e) }}
-        onPointerMove={(e) => { if (e.buttons) pick(e) }} onPointerUp={pick}>
-        <circle cx={C} cy={C} r="96" className="dial" />
-        <line x1={C} y1={C} x2={hx} y2={hy} className="hand" />
-        <circle cx={C} cy={C} r="3" className="hub" />
-        <circle cx={hx} cy={hy} r="15" className="knob" />
-        {(mode === 'h' ? hourNodes : minNodes).map((n) => {
-          const sel = mode === 'h' ? n.v === h : n.v === m
-          return (
-            <text key={n.v} x={n.x} y={n.y} className={`num${sel ? ' sel' : ''}${mode === 'h' && ringOf(n.v).inner ? ' small' : ''}`}
-              textAnchor="middle" dominantBaseline="central">{fa.format(n.v)}</text>
-          )
-        })}
-      </svg>
-      <button type="button" className="link" onClick={() => onChange('')}>خاموش کردن یادآور</button>
+      {on && (
+        <div className="clock" dir="ltr">
+          <div className="clock-head">
+            <button type="button" className={`seg${mode === 'h' ? ' on' : ''}`} onClick={() => setMode('h')}>{fa.format(h)}</button>
+            <span>:</span>
+            <button type="button" className={`seg${mode === 'm' ? ' on' : ''}`} onClick={() => setMode('m')}>{fa.format(m)}</button>
+          </div>
+          <svg viewBox="0 0 200 200" className="face" role="group" aria-label={mode === 'h' ? 'انتخاب ساعت' : 'انتخاب دقیقه'}
+            onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); pick(e) }}
+            onPointerMove={(e) => { if (e.buttons) pick(e) }} onPointerUp={pick}>
+            <circle cx={C} cy={C} r="96" className="dial" />
+            <line x1={C} y1={C} x2={hx} y2={hy} className="hand" />
+            <circle cx={C} cy={C} r="3" className="hub" />
+            <circle cx={hx} cy={hy} r="15" className="knob" />
+            {(mode === 'h' ? hourNodes : minNodes).map((n) => {
+              const sel = mode === 'h' ? n.v === h : n.v === m
+              return (
+                <text key={n.v} x={n.x} y={n.y} className={`num${sel ? ' sel' : ''}${mode === 'h' && ringOf(n.v).inner ? ' small' : ''}`}
+                  textAnchor="middle" dominantBaseline="central">{fa.format(n.v)}</text>
+              )
+            })}
+          </svg>
+        </div>
+      )}
     </div>
   )
 }
