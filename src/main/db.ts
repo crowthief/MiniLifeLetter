@@ -54,12 +54,8 @@ export class JournalDb {
   private db: Database.Database
 
   constructor(path: string, keyHex: string) {
-    this.db = new Database(path)
+    this.db = this.openEncrypted(path, keyHex)
     try {
-      this.db.pragma(`cipher='sqlcipher'`)
-      this.db.pragma(`key="x'${keyHex}'"`)
-      // Fails here if the key is wrong or the file is not a valid encrypted DB.
-      this.db.prepare('SELECT count(*) FROM sqlite_master').get()
       this.db.pragma('journal_mode = WAL')
       this.db.pragma('foreign_keys = ON')
       this.db.exec(SCHEMA)
@@ -68,6 +64,34 @@ export class JournalDb {
     } catch (e) {
       this.db.close()
       throw e
+    }
+  }
+
+  /**
+   * Opens new databases in standard SQLCipher v4 format (`legacy=4`) so Rust (`rusqlite`) can read them directly.
+   * Falls back to `legacy=0` (better-sqlite3-multiple-ciphers' previous default) when opening older v1.0 files.
+   */
+  private openEncrypted(path: string, keyHex: string): Database.Database {
+    const isExisting = existsSync(path)
+    const tryOpen = (legacy4: boolean): Database.Database => {
+      const db = new Database(path)
+      try {
+        db.pragma(`cipher='sqlcipher'`)
+        if (legacy4) db.pragma('legacy=4')
+        db.pragma(`key="x'${keyHex}'"`)
+        // Fails here if the key is wrong or the cipher format does not match.
+        db.prepare('SELECT count(*) FROM sqlite_master').get()
+        return db
+      } catch (e) {
+        db.close()
+        throw e
+      }
+    }
+    try {
+      return tryOpen(true)
+    } catch (e) {
+      if (!isExisting) throw e
+      return tryOpen(false)
     }
   }
 

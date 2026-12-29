@@ -169,4 +169,17 @@ describe('JournalDb', () => {
     expect(() => db.restore(m1.id)).toThrow('PERIOD_EXISTS')
     db.close()
   })
+
+  it('creates new databases in SQLCipher v4 (legacy=4) format for Rust interoperability', () => {
+    const db = new JournalDb(path, KEY)
+    db.save(input)
+    db.close()
+
+    const check = new Database(path)
+    check.pragma(`cipher='sqlcipher'`)
+    check.pragma('legacy=4')
+    check.pragma(`key="x'${KEY}'"`)
+    expect((check.prepare('SELECT count(*) AS n FROM entries').get() as { n: number }).n).toBe(1)
+    check.close()
+  })
 })
